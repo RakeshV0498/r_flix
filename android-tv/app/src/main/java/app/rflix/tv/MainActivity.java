@@ -164,7 +164,15 @@ public class MainActivity extends Activity {
         if (errorView.getVisibility() == View.VISIBLE) {
             if (code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER) { web.reload(); return true; }
         }
-        if (code == KeyEvent.KEYCODE_MENU) { askForUrl(); return true; }
+        if (code == KeyEvent.KEYCODE_MENU) {
+            // In the player, Menu opens the audio/subtitles/speed panel; elsewhere it changes the server address.
+            web.evaluateJavascript("document.body.classList.contains('in-player')", inPlayer -> {
+                if ("true".equals(inPlayer)) {
+                    web.evaluateJavascript("document.dispatchEvent(new KeyboardEvent('keydown',{key:'a',bubbles:true}))", null);
+                } else askForUrl();
+            });
+            return true;
+        }
         return super.onKeyDown(code, e);
     }
 

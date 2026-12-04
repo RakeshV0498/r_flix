@@ -57,6 +57,21 @@ test('direct play and HLS fallback URLs point at the proxy and carry no credenti
   }
 });
 
+test('audio tracks are listed, and picking one switches to a remux with that track', async () => {
+  const rows = (await home()).rows;
+  const id = findCard(rows, 'Only On A').id;
+  const p = (await admin.get(`/api/play/${id}`)).body;
+  assert.deepEqual(p.audioTracks.map((t) => [t.index, t.lang, t.default]), [[1, 'eng', true], [3, 'jpn', false]]);
+  assert.equal(p.audioIndex, 1);
+  assert.equal(p.mode, 'direct');
+  const jp = (await admin.get(`/api/play/${id}?audio=3`)).body;
+  assert.equal(jp.mode, 'hls');
+  assert.equal(jp.audioIndex, 3);
+  assert.match(jp.url, /AudioStreamIndex=3/);
+  assert.ok(!/api_key/i.test(jp.url));
+  assert.equal((await admin.get(`/api/play/${id}?audio=abc`)).body.mode, 'direct'); // junk is ignored
+});
+
 test('resume merges across servers; progress is written to every reachable copy', async () => {
   const film = findCard((await home()).rows, 'Shared Film');
   const p = (await admin.get(`/api/play/${film.id}`)).body;

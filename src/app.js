@@ -261,7 +261,7 @@ export function createApp({ dataDir, trustProxy = false, legacy = { servers: [],
   api.get('/play/:uid', wrap(async (req, res) => {
     const exclude = new Set(String(req.query.exclude || '').split(',').filter(Boolean).map(Number));
     const start = req.query.start !== undefined ? Number(req.query.start) : undefined;
-    res.json(await playback.prepare(req.params.uid, req.user, { exclude, start, forceTranscode: req.query.transcode === '1' }));
+    res.json(await playback.prepare(req.params.uid, req.user, { exclude, start, forceTranscode: req.query.transcode === '1', audio: req.query.audio !== undefined && /^\d{1,3}$/.test(String(req.query.audio)) ? Number(req.query.audio) : undefined }));
   }));
 
   api.post('/progress', wrap(async (req, res) => {

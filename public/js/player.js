@@ -17,6 +17,11 @@ const REPORT_EVERY_MS = 15000;
 const HIDE_CONTROLS_MS = 3500;
 const NEXT_COUNTDOWN_S = 8;
 const SEEK_S = 10;
+// Holding or repeating ←/→ speeds up: 10 s, 10 s, 20 s, 30 s, 60 s, 60 s, 120 s (resets after a pause).
+const SEEK_MULT = [1, 1, 2, 3, 6, 6, 12];
+const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
+const SUB_SIZES = [['Small', 'sm'], ['Medium', 'md'], ['Large', 'lg']];
+const IN_APP = /rflix-androidtv/.test(navigator.userAgent); // the Android TV wrapper: system handles fullscreen
 
 export async function mount(root, { id, goBack }) {
   document.body.classList.add('in-player');
@@ -24,12 +29,16 @@ export async function mount(root, { id, goBack }) {
     info: null, hls: null, exclude: new Set(), forceTranscode: false, failovers: 0,
     started: false, stopped: false, reportTimer: null, hideTimer: null, nextTimer: null,
     dragging: false, wakeLock: null, destroyed: false,
+    audio: undefined, defaultAudio: undefined, audioChecked: false, sub: -1, seekN: 0, seekDir: 0, seekAt: 0, pending: null, seekTimer: null,
   };
 
   // ---------------------------------------------------------------- DOM
   const video = h('video', { playsinline: true, preload: 'auto' });
   video.volume = store.get('rflix.volume', 1);
   video.muted = store.get('rflix.muted', false);
+  const savedSpeed = Number(store.get('rflix.speed', 1));
+  video.defaultPlaybackRate = SPEEDS.includes(savedSpeed) ? savedSpeed : 1; // survives a change of source
+  video.playbackRate = video.defaultPlaybackRate;
 
   const title = h('div', { class: 'p-title' });
   const sub = h('div', { class: 'p-sub' });
@@ -41,12 +50,14 @@ export async function mount(root, { id, goBack }) {
   const bPlay = btn('Play / pause', 'play', () => toggle(), { class: 'p-btn main' });
   const bBack = btn('Back 10 seconds', 'rewind', () => skip(-SEEK_S), { text: '10' });
   const bFwd = btn('Forward 10 seconds', 'forward', () => skip(SEEK_S), { text: '10' });
+  const bPrev = btn('Previous episode', 'prev', () => playPrev(), { hidden: true });
   const bNext = btn('Next episode', 'next', () => playNext(), { hidden: true });
+  const bSpeed = btn('Playback speed', 'speed', () => cycleSpeed(), { text: '1×' });
+  const bMenu = btn('Audio and subtitles', 'audio', () => (menuEl ? closeMenu() : openMenu()), { text: 'Audio & subtitles' });
   const bMute = btn('Mute', 'volume', () => { video.muted = !video.muted; });
-  const bCC = btn('Subtitles', 'captions', () => cycleSubs(), { hidden: true });
-  const bFull = btn('Fullscreen', 'fullscreen', () => toggleFullscreen());
+  const bFull = btn('Fullscreen', 'fullscreen', () => toggleFullscreen(), { hidden: IN_APP || !document.fullscreenEnabled });
   const bExit = btn('Back', 'back', () => exit());
-  const controls = [bExit, bPlay, bBack, bFwd, bNext, bMute, bCC, bFull];
+  const controls = [bExit, bPrev, bPlay, bBack, bFwd, bNext, bSpeed, bMenu, bMute, bFull];
 
   const center = h('div', { class: 'p-center' });
   const spinner = h('div', { class: 'spinner' });
@@ -58,7 +69,7 @@ export async function mount(root, { id, goBack }) {
     center,
     h('div', { class: 'p-bottom' },
       h('div', { class: 'p-seek' }, seek, time),
-      h('div', { class: 'p-btns' }, bPlay, bBack, bFwd, bNext, h('span', { class: 'p-spacer' }), bMute, bCC, bFull)),
+      h('div', { class: 'p-btns' }, bPrev, bPlay, bBack, bFwd, bNext, h('span', { class: 'p-spacer' }), bSpeed, bMenu, bMute, bFull)),
   );
   center.append(spinner);
   root.replaceChildren(wrap);
@@ -81,7 +92,7 @@ export async function mount(root, { id, goBack }) {
       // Keep them up while paused or while a control has focus on a remote.
       const a = document.activeElement;
       const onControl = wrap.contains(a) && a.tagName === 'BUTTON';
-      if (!video.paused && !onControl) wrap.classList.remove('show-controls');
+      if (!video.paused && !onControl && !menuEl) wrap.classList.remove('show-controls');
     }, HIDE_CONTROLS_MS);
   }
 
@@ -91,10 +102,37 @@ export async function mount(root, { id, goBack }) {
     showControls();
   }
 
+  /** Seek by ±delta seconds. Repeated presses in the same direction go faster, and are applied together. */
   function skip(delta) {
+    const now = Date.now();
+    const dir = Math.sign(delta);
+    S.seekN = S.seekDir === dir && now - S.seekAt < 800 ? S.seekN + 1 : 0;
+    S.seekDir = dir;
+    S.seekAt = now;
     const d = duration();
-    video.currentTime = Math.max(0, Math.min(d || Infinity, video.currentTime + delta));
-    toast(`${delta > 0 ? '+' : '−'}${Math.abs(delta)}s`);
+    const from = S.pending ?? video.currentTime;
+    S.pending = Math.max(0, Math.min(d ? d - 1 : Infinity, from + delta * SEEK_MULT[Math.min(S.seekN, SEEK_MULT.length - 1)]));
+    const shown = S.pending - video.currentTime;
+    toast(`${fmtTime(S.pending)}  (${shown >= 0 ? '+' : '−'}${Math.round(Math.abs(shown))}s)`);
+    clearTimeout(S.seekTimer);
+    S.seekTimer = setTimeout(() => { video.currentTime = S.pending; S.pending = null; }, 350);
+    showControls();
+  }
+
+  function setSpeed(r) {
+    video.defaultPlaybackRate = r;
+    video.playbackRate = r;
+    store.set('rflix.speed', r);
+    toast(`Speed ${r}×`);
+  }
+  function cycleSpeed() {
+    const i = SPEEDS.indexOf(video.playbackRate);
+    setSpeed(SPEEDS[(i + 1) % SPEEDS.length]);
+    showControls();
+  }
+  function stepSpeed(dir) {
+    const i = Math.max(0, SPEEDS.indexOf(video.playbackRate));
+    setSpeed(SPEEDS[Math.max(0, Math.min(SPEEDS.length - 1, i + dir))]);
     showControls();
   }
 
@@ -103,16 +141,117 @@ export async function mount(root, { id, goBack }) {
     else wrap.requestFullscreen?.().catch(() => {});
   }
 
-  function cycleSubs() {
+  /** Show subtitle track `i` (-1 = off) and remember the language for the next title. */
+  function setSub(i, { quiet = false } = {}) {
+    const subs = S.info?.subtitles || [];
     const tracks = [...video.textTracks];
-    if (!tracks.length) return;
-    const on = tracks.findIndex((t) => t.mode === 'showing');
-    tracks.forEach((t) => { t.mode = 'disabled'; });
-    const next = on + 1;
-    if (next < tracks.length) {
-      tracks[next].mode = 'showing';
-      toast(`Subtitles: ${tracks[next].label}`);
-    } else toast('Subtitles off');
+    tracks.forEach((t, n) => { t.mode = n === i ? 'showing' : 'disabled'; });
+    S.sub = i;
+    if (!quiet) {
+      store.set('rflix.sub', i < 0 ? 'off' : subs[i]?.lang || subs[i]?.label || 'on');
+      toast(i < 0 ? 'Subtitles off' : `Subtitles: ${subs[i]?.label}`);
+    }
+  }
+  /** Initial choice: the remembered language (or "off"), else the file's default track, else none. */
+  function pickInitialSub(subs) {
+    const pref = store.get('rflix.sub', null);
+    if (pref === 'off') return -1;
+    if (pref) {
+      const i = subs.findIndex((x) => x.lang === pref || x.label === pref);
+      if (i >= 0) return i;
+    }
+    return subs.findIndex((x) => x.default);
+  }
+  function cycleSubs() {
+    const n = S.info?.subtitles.length || 0;
+    if (!n) return toast('No subtitles for this title');
+    const next = S.sub + 1;
+    setSub(next < n ? next : -1);
+  }
+  function setSubSize(cls) {
+    wrap.classList.remove('sub-sm', 'sub-md', 'sub-lg');
+    wrap.classList.add(`sub-${cls}`);
+    store.set('rflix.subsize', cls);
+  }
+  setSubSize(store.get('rflix.subsize', 'md'));
+
+  /** Switch audio track: Jellyfin has to remux the stream with that track, so reload at the same position. */
+  function setAudio(index) {
+    const t = S.info?.audioTracks.find((x) => x.index === index);
+    if (!t || index === S.audio) return;
+    S.audio = index;
+    store.set('rflix.audio', t.lang || t.label);
+    toast(`Audio: ${t.label}`);
+    start(S.pending ?? video.currentTime);
+  }
+
+  // ---- the Audio / Subtitles / Speed panel (remote friendly: ↑↓ within a column, ←→ between columns)
+  let menuEl = null;
+  function closeMenu({ refocus = true } = {}) {
+    if (!menuEl) return;
+    menuEl.remove();
+    menuEl = null;
+    if (refocus) bMenu.focus();
+  }
+  function openMenu(focus = { col: 0, row: -1 }) {
+    const info = S.info;
+    if (!info) return;
+    menuEl?.remove();
+    const columns = [];
+    const add = (name, items) => items.length && columns.push({ name, items });
+    if (info.audioTracks.length > 1) {
+      add('Audio', info.audioTracks.map((t) => ({ label: t.label, on: t.index === (S.audio ?? S.defaultAudio), pick: () => { closeMenu(); setAudio(t.index); } })));
+    }
+    if (info.subtitles.length) {
+      add('Subtitles', [
+        { label: 'Off', on: S.sub < 0, pick: () => { setSub(-1); openMenu(at()); } },
+        ...info.subtitles.map((t, i) => ({ label: t.label, on: S.sub === i, pick: () => { setSub(i); openMenu(at()); } })),
+      ]);
+      const cur = [...wrap.classList].find((c) => /^sub-(sm|md|lg)$/.test(c))?.slice(4);
+      add('Subtitle size', SUB_SIZES.map(([label, cls]) => ({ label, on: cur === cls, pick: () => { setSubSize(cls); openMenu(at()); } })));
+    }
+    add('Speed', SPEEDS.map((r) => ({ label: r === 1 ? 'Normal' : `${r}×`, on: video.playbackRate === r, pick: () => { setSpeed(r); openMenu(at()); } })));
+
+    const at = () => {
+      const a = document.activeElement;
+      const col = columns.findIndex((c) => c.btns?.includes(a));
+      return { col: Math.max(0, col), row: columns[col]?.btns.indexOf(a) ?? -1 };
+    };
+    menuEl = h('div', { class: 'p-menu', role: 'dialog', 'aria-label': 'Audio, subtitles and speed' },
+      ...columns.map((c) => {
+        c.btns = c.items.map((it) =>
+          h('button', { class: 'p-opt', role: 'menuitemradio', 'aria-checked': String(it.on), onclick: it.pick }, h('span', { class: 'tick' }, it.on ? icon('check') : null), h('span', null, it.label)));
+        return h('div', { class: 'p-col', role: 'menu', 'aria-label': c.name }, h('div', { class: 'p-col-h' }, c.name), ...c.btns);
+      }));
+    menuEl.columns = columns;
+    wrap.append(menuEl);
+    const col = columns[Math.min(focus.col, columns.length - 1)];
+    const sel = focus.row >= 0 ? focus.row : Math.max(0, col.items.findIndex((x) => x.on));
+    col.btns[Math.min(sel, col.btns.length - 1)].focus();
+    showControls();
+  }
+  /** ↑↓ ←→ inside the panel. */
+  function menuKey(key) {
+    const cols = menuEl.columns;
+    const a = document.activeElement;
+    let c = cols.findIndex((x) => x.btns.includes(a));
+    if (c < 0) c = 0;
+    let r = Math.max(0, cols[c].btns.indexOf(a));
+    if (key === 'ArrowDown') r = Math.min(cols[c].btns.length - 1, r + 1);
+    else if (key === 'ArrowUp') r = Math.max(0, r - 1);
+    else {
+      const n = c + (key === 'ArrowRight' ? 1 : -1);
+      if (n < 0 || n >= cols.length) return;
+      c = n;
+      r = Math.min(r, cols[c].btns.length - 1);
+    }
+    cols[c].btns[r].focus();
+  }
+
+  function playPrev() {
+    if (!S.info?.prev) return;
+    sendStop();
+    location.replace(`#/watch/${S.info.prev.id}`);
   }
 
   function exit() {
@@ -146,9 +285,23 @@ export async function mount(root, { id, goBack }) {
     if (S.exclude.size) q.set('exclude', [...S.exclude].join(','));
     if (at != null) q.set('start', String(Math.floor(at)));
     if (S.forceTranscode) q.set('transcode', '1');
+    if (S.audio !== undefined && S.audio !== S.defaultAudio) q.set('audio', String(S.audio));
     let info;
     try {
       info = await get(`/api/play/${id}?${q}`);
+      // First load of a title: if the viewer's usual audio language isn't the file's default, pick it
+      // (one extra request, then it plays the right track from the start).
+      if (!S.audioChecked) {
+        S.audioChecked = true;
+        S.defaultAudio = info.audioTracks.find((t) => t.default)?.index;
+        const pref = store.get('rflix.audio', null);
+        const want = pref && info.audioTracks.find((t) => t.lang === pref || t.label === pref);
+        if (want && !want.default) {
+          S.audio = want.index;
+          q.set('audio', String(want.index));
+          info = await get(`/api/play/${id}?${q}`);
+        }
+      }
     } catch (err) {
       // The server's message says which server is offline (or what went wrong); show it as it is.
       if (!S.destroyed) showError(`${err.message}${/[.!?]$/.test(err.message) ? '' : '.'}`);
@@ -161,7 +314,8 @@ export async function mount(root, { id, goBack }) {
     title.textContent = info.title;
     sub.textContent = info.subtitle || '';
     bNext.hidden = !info.next;
-    bCC.hidden = !info.subtitles.length;
+    bPrev.hidden = !info.prev;
+    closeMenu({ refocus: false });
     attach(info, info.startSeconds);
     if (info.startSeconds > 0 && at == null) {
       toast(`Resuming from ${fmtTime(info.startSeconds)}`, { label: 'Start over', fn: () => { video.currentTime = 0; } });
@@ -173,7 +327,7 @@ export async function mount(root, { id, goBack }) {
     for (const s of info.subtitles) {
       video.append(h('track', { kind: 'subtitles', label: s.label, srclang: s.lang || 'und', src: s.url }));
     }
-    for (const t of video.textTracks) t.mode = 'disabled';
+    setSub(pickInitialSub(info.subtitles), { quiet: true });
 
     const seekOnReady = () => video.addEventListener('loadedmetadata', () => { if (startAt > 0) video.currentTime = startAt; }, { once: true });
     if (info.mode === 'hls') {
@@ -268,6 +422,8 @@ export async function mount(root, { id, goBack }) {
         S.failovers++;
         S.forceTranscode = false;
         S.exclude.add(S.info.serverIndex);
+        S.audio = undefined; // stream indexes differ between files: re-pick by language on the other copy
+        S.audioChecked = false;
         toast(`Trying another server… (${why})`);
       } else {
         // Nowhere left to go. Say what actually happened instead of a vague "not reachable".
@@ -350,6 +506,10 @@ export async function mount(root, { id, goBack }) {
   on(video, 'pause', () => { setIcon(bPlay, 'play'); showControls(); report('progress'); });
   on(video, 'play', () => { setIcon(bPlay, 'pause'); showControls(); });
   on(video, 'seeked', () => report('progress'));
+  on(video, 'ratechange', () => {
+    const r = video.playbackRate;
+    bSpeed.querySelector('span').textContent = `${r}×`;
+  });
   on(video, 'volumechange', () => {
     setIcon(bMute, video.muted || video.volume === 0 ? 'mute' : 'volume');
     store.set('rflix.volume', video.volume);
@@ -373,7 +533,7 @@ export async function mount(root, { id, goBack }) {
   on(video, 'click', toggle);
   on(video, 'dblclick', toggleFullscreen);
   on(wrap, 'pointermove', showControls);
-  on(wrap, 'pointerdown', showControls);
+  on(wrap, 'pointerdown', (e) => { showControls(); if (menuEl && !menuEl.contains(e.target) && !bMenu.contains(e.target)) closeMenu({ refocus: false }); });
   on(window, 'pagehide', () => sendStop({ beacon: true }));
   on(document, 'visibilitychange', () => { if (document.visibilityState === 'hidden') report('progress', { beacon: true }); });
 
@@ -381,7 +541,8 @@ export async function mount(root, { id, goBack }) {
   /**
    * Two modes. "Playback" (nothing focused): ←/→ seek, Enter/Space pause, ↑/↓ open the controls.
    * "Controls" (a button focused): ←/→ move between buttons, Enter presses, ↓ or Esc leaves them.
-   * Also: j/l ±10 s, m mute, f fullscreen, c subtitles, n next, and TV media keys.
+   * Also: j/l ±10 s (repeat to go faster), m mute, f fullscreen, c cycle subtitles, a audio/subtitles panel,
+   * < > speed, p/n previous/next episode, and TV media keys (Menu/Info also open the panel).
    */
   function onKey(e) {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
@@ -391,12 +552,23 @@ export async function mount(root, { id, goBack }) {
     const code = e.keyCode;
     let handled = true;
 
+    if (menuEl) {
+      // Panel open: it owns the keys. Back closes it (not the player).
+      if (key === 'Escape' || key === 'BrowserBack' || key === 'GoBack' || key === 'XF86Back' || code === 10009 || code === 461 || key === 'Backspace') closeMenu();
+      else if (key.startsWith('Arrow')) menuKey(key);
+      else if (key === 'Enter' || key === ' ') handled = false; // the focused option handles it
+      else handled = false;
+      if (handled) { e.preventDefault(); e.stopImmediatePropagation(); }
+      showControls();
+      return;
+    }
+
     if (key === 'Escape' || key === 'BrowserBack' || key === 'GoBack' || key === 'XF86Back' || code === 10009 || code === 461 || key === 'Backspace') {
       if (inControls && key === 'Escape') a.blur();
       else exit();
     } else if ((key === 'Enter' || key === ' ') && inControls) {
       handled = false; // the focused button handles it natively
-    } else if (key === ' ' || key === 'Enter' || key === 'k' || key === 'MediaPlayPause' || code === 415 || code === 19) {
+    } else if (key === ' ' || key === 'Enter' || key === 'k' || key === 'MediaPlayPause' || key === 'MediaPlay' || key === 'MediaPause' || code === 415 || code === 19 || code === 179) {
       if (code === 415 && !video.paused) { /* play key while playing: ignore */ } else if (code === 19 && video.paused) { /* pause key while paused */ } else toggle();
     } else if (key === 'ArrowLeft' || key === 'ArrowRight') {
       const dir = key === 'ArrowRight' ? 1 : -1;
@@ -414,6 +586,10 @@ export async function mount(root, { id, goBack }) {
     else if (key === 'm') video.muted = !video.muted;
     else if (key === 'f') toggleFullscreen();
     else if (key === 'c') cycleSubs();
+    else if (key === 'a' || key === 's' || key === 'ContextMenu' || key === 'Info' || code === 82) openMenu();
+    else if (key === '>' || key === '.') stepSpeed(1);
+    else if (key === '<' || key === ',') stepSpeed(-1);
+    else if (key === 'p' || key === 'MediaTrackPrevious') playPrev();
     else if (key === 'n' || key === 'MediaTrackNext') playNext();
     else handled = false;
 
@@ -457,6 +633,7 @@ export async function mount(root, { id, goBack }) {
     clearInterval(S.reportTimer);
     clearInterval(S.nextTimer);
     clearTimeout(S.hideTimer);
+    clearTimeout(S.seekTimer);
     disposers.forEach((d) => d());
     teardownMedia();
     S.wakeLock?.release().catch(() => {});

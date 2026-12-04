@@ -211,15 +211,18 @@ export function createMockJellyfin(o) {
     // Like real Jellyfin: direct play unless the title needs transcoding or the client disabled it,
     // and a transcoding URL is always on offer as the fallback.
     const direct = !it.transcode && req.body?.EnableDirectPlay !== false;
+    const audioIdx = req.body?.AudioStreamIndex;
     const ms = {
       Id: it.Id, Container: 'mp4', RunTimeTicks: it.RunTimeTicks, ETag: 'etag', SupportsDirectPlay: direct, SupportsDirectStream: direct, SupportsTranscoding: true,
       MediaStreams: [
         { Type: 'Video', Codec: 'h264', Index: 0 },
+        { Type: 'Audio', Codec: 'aac', Index: 1, Channels: 2, Language: 'eng', DisplayTitle: 'English - AAC - Stereo', IsDefault: true },
+        { Type: 'Audio', Codec: 'aac', Index: 3, Channels: 2, Language: 'jpn', DisplayTitle: 'Japanese - AAC - Stereo', IsDefault: false },
         { Type: 'Subtitle', Codec: 'subrip', Index: 2, IsTextSubtitleStream: true, DisplayTitle: 'English', Language: 'eng', IsDefault: false },
       ],
     };
     if (!direct) {
-      ms.TranscodingUrl = `/videos/${it.Id}/master.m3u8?DeviceId=x&MediaSourceId=${it.Id}&PlaySessionId=${PlaySessionId}&api_key=${req.get('x-emby-token')}&VideoCodec=h264`;
+      ms.TranscodingUrl = `/videos/${it.Id}/master.m3u8?DeviceId=x&MediaSourceId=${it.Id}&PlaySessionId=${PlaySessionId}&api_key=${req.get('x-emby-token')}&VideoCodec=h264${audioIdx !== undefined ? `&AudioStreamIndex=${audioIdx}` : ''}`;
       ms.TranscodingSubProtocol = 'hls';
     }
     res.json({ MediaSources: [ms], PlaySessionId });

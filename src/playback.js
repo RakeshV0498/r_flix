@@ -87,8 +87,9 @@ export class Playback {
    * @param {import('./catalogue.js').UserCtx} user  whose watch state decides the resume position
    * @param {{exclude?:Set<number>, start?:number, forceTranscode?:boolean}} opts
    *   exclude: server slots to skip (the player passes the one that just failed)
+   *   audio: Jellyfin stream index of the audio track the viewer picked (needs a remux/transcode unless it is the default)
    */
-  async prepare(uid, user, { exclude = new Set(), start, forceTranscode = false } = {}) {
+  async prepare(uid, user, { exclude = new Set(), start, forceTranscode = false, audio } = {}) {
     const variants = decodeUid(uid);
     if (!variants) throw new HttpError(400, 'Bad item id');
     const usable = variants.filter((v) => this.reg.get(v.s) && !exclude.has(v.s) && this.reg.get(v.s).online !== false);
@@ -107,6 +108,7 @@ export class Playback {
     const ud = mergeUd(items.map((it) => slimUd(it.UserData)));
 
     const force = forceTranscode || this.cfg.playback.forceTranscode;
+    const wantAudio = Number.isInteger(audio) && audio >= 0 ? audio : undefined;
     let lastErr;
     for (const v of usable) {
       const srv = this.reg.get(v.s);
@@ -117,15 +119,17 @@ export class Playback {
             DeviceProfile: this.profile,
             MaxStreamingBitrate: this.profile.MaxStreamingBitrate,
             AutoOpenLiveStream: false,
-            EnableDirectPlay: !force,
+            // A browser plays only the file's default audio track, so another track needs Jellyfin to remux (HLS).
+            EnableDirectPlay: !force && wantAudio === undefined,
             EnableDirectStream: !force,
             EnableTranscoding: true,
+            ...(wantAudio !== undefined ? { AudioStreamIndex: wantAudio } : {}),
           },
           this.jf(user, v.s),
         );
         const ms = info?.MediaSources?.[0];
         if (!ms || info.ErrorCode) throw new Error(info?.ErrorCode || 'no playable media source');
-        return await this._describe({ v, srv, info, ms, meta, ud, start, force, user });
+        return await this._describe({ v, srv, info, ms, meta, ud, start, force, user, wantAudio });
       } catch (err) {
         lastErr = err; // try the next copy on another server
       }
@@ -134,7 +138,7 @@ export class Playback {
     throw new HttpError(502, `Could not start playback: ${lastErr?.publicMessage || (lastErr?.status ? `the server answered ${lastErr.status}` : 'unknown error')}`);
   }
 
-  async _describe({ v, srv, info, ms, meta, ud, start, force, user }) {
+  async _describe({ v, srv, info, ms, meta, ud, start, force, user, wantAudio }) {
     const playSessionId = info.PlaySessionId;
     let url, mode, playMethod;
     if (ms.SupportsDirectPlay && !force) {
@@ -152,6 +156,7 @@ export class Playback {
       // parameter into every playlist/segment URL, so it applies to the whole transcode. Skipped when HEVC is
       // allowed, since devices that decode HEVC usually handle 10-bit too.
       if (!this.cfg.playback.allowHevc) u.searchParams.set('MaxVideoBitDepth', '8');
+      if (wantAudio !== undefined) u.searchParams.set('AudioStreamIndex', String(wantAudio));
       const basePath = new URL(srv.base).pathname.replace(/\/$/, '');
       const p = basePath && u.pathname.startsWith(basePath) ? u.pathname.slice(basePath.length) : u.pathname;
       url = `/proxy/${v.s}${p}${u.search}`;
@@ -197,6 +202,15 @@ export class Playback {
         url: `/proxy/${v.s}/Videos/${v.id}/${ms.Id}/Subtitles/${s.Index}/0/Stream.vtt`,
       }));
 
+    const audioStreams = (ms.MediaStreams || []).filter((s) => s.Type === 'Audio');
+    const defaultAudio = (audioStreams.find((s) => s.Index === ms.DefaultAudioStreamIndex) || audioStreams.find((s) => s.IsDefault) || audioStreams[0])?.Index;
+    const audioTracks = audioStreams.map((s) => ({
+      index: s.Index,
+      label: s.DisplayTitle || [s.Language, s.Codec?.toUpperCase(), s.Channels ? `${s.Channels}ch` : ''].filter(Boolean).join(' ') || `Track ${s.Index}`,
+      lang: (s.Language || '').slice(0, 3),
+      default: s.Index === defaultAudio,
+    }));
+
     const isEp = meta?.Type === 'Episode';
     const out = {
       url,
@@ -211,7 +225,10 @@ export class Playback {
       title: isEp ? meta.SeriesName || meta.Name : meta?.Name || '',
       subtitle: isEp ? `S${meta.ParentIndexNumber ?? '?'}:E${meta.IndexNumber ?? '?'} · ${meta.Name}` : null,
       subtitles,
+      audioTracks,
+      audioIndex: wantAudio !== undefined ? wantAudio : defaultAudio ?? null,
       next: null,
+      prev: null,
       seriesId: null,
     };
     if (isEp) Object.assign(out, await this._episodeContext(v.s, meta, user));
@@ -225,10 +242,14 @@ export class Playback {
       if (!series) return {};
       const { flat, byKey } = await this.catalogue.episodesOf(series, user);
       const cur = byKey.get(`${ep.ParentIndexNumber ?? 0}:${ep.IndexNumber}`);
-      const next = cur && flat[flat.indexOf(cur) + 1];
+      const at = cur ? flat.indexOf(cur) : -1;
+      const next = cur && flat[at + 1];
+      const prev = at > 0 && flat[at - 1];
+      const brief = (e) => ({ id: e.uid, title: `S${e.season}:E${e.number} · ${e.variants[0].item.name}` });
       return {
         seriesId: series.uid,
-        next: next && { id: next.uid, title: `S${next.season}:E${next.number} · ${next.variants[0].item.name}` },
+        next: next ? brief(next) : null,
+        prev: prev ? brief(prev) : null,
       };
     } catch {
       return {};
