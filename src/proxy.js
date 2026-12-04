@@ -14,16 +14,28 @@ import { pipeline } from 'node:stream/promises';
 import { decodeUid } from './ids.js';
 import { HttpError } from './http-error.js';
 
-const ID = '[0-9a-f]{32}';
+// A Jellyfin item id, with or without dashes (servers differ by version).
+const ID = '[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}';
+const SEG = '[\\w.-]{1,128}'; // one path segment
 const ALLOWED = [
   // direct play / progressive: /Videos/<id>/stream[.ext]
   new RegExp(`^/Videos/${ID}/stream(\\.\\w{1,5})?$`, 'i'),
-  // HLS: master/main playlists and segments
-  new RegExp(`^/Videos/${ID}/(master|main|live)\\.m3u8$`, 'i'),
-  new RegExp(`^/Videos/${ID}/hls1?/[\\w.-]+/[\\w.-]+$`, 'i'),
+  // HLS and other transcoder output: a playlist or media file a few folders below the item
+  // (master/main/live .m3u8, hls1/main/0.ts, hls/<id>/stream0.mp4 ...). Jellyfin versions differ in the
+  // exact names, so match by shape and extension rather than listing every name.
+  new RegExp(`^/Videos/${ID}/(?:${SEG}/){0,3}${SEG}\\.(?:m3u8|ts|m4s|mp4|m4a|aac|mp3|mkv|webm|vtt|srt)$`, 'i'),
   // text subtitles converted to WebVTT by Jellyfin
   new RegExp(`^/Videos/${ID}/[\\w-]{1,64}/Subtitles/\\d{1,3}/\\d{1,2}/Stream\\.(vtt|srt)$`, 'i'),
 ];
+
+/**
+ * May the browser fetch this upstream path through /proxy? Only media for one item: never the rest of the
+ * Jellyfin API. Judged on the raw (still percent-encoded) path, so encoded tricks can't sneak past.
+ */
+export function isAllowedMediaPath(pathname) {
+  if (/[%\\]|\.\.|\/\//.test(pathname)) return false;
+  return ALLOWED.some((re) => re.test(pathname));
+}
 
 const FORWARD_REQ = ['range', 'if-range', 'if-none-match', 'if-modified-since'];
 const FORWARD_RES = ['content-type', 'content-length', 'content-range', 'accept-ranges', 'etag', 'last-modified', 'cache-control'];
@@ -80,7 +92,12 @@ export function mountProxy(app, reg, settings) {
       if (!srv) throw new HttpError(404, 'Unknown server');
       // Use the raw (still-encoded) path so "%2e%2e/" tricks can't sneak past the allow-list.
       const pathname = req.path.slice(`/proxy/${req.params.server}`.length);
-      if (/[%\\]|\.\.|\/\//.test(pathname) || !ALLOWED.some((re) => re.test(pathname))) throw new HttpError(403, 'Path not allowed');
+      if (!isAllowedMediaPath(pathname)) {
+        // Log what was refused (path only, never the query): if a Jellyfin version uses a URL shape
+        // we did not anticipate, this line is how it gets noticed and added.
+        console.warn(`[proxy] blocked path not on the allow-list: ${pathname}`);
+        throw new HttpError(403, 'Path not allowed');
+      }
       if (srv.online === false) throw new HttpError(503, `${srv.name} is offline`);
 
       const query = new URLSearchParams(req.url.split('?')[1] || '');

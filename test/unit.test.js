@@ -175,3 +175,26 @@ test('device profile honours config', () => {
   assert.equal(p.MaxStreamingBitrate, 8_000_000);
   assert.match(p.DirectPlayProfiles[0].VideoCodec, /hevc/);
 });
+
+test('proxy allow-list: media for one item in any Jellyfin naming, nothing else', async () => {
+  const { isAllowedMediaPath } = await import('../src/proxy.js');
+  const id = 'a'.repeat(32);
+  const dashed = '0a1b2c3d-4e5f-6789-abcd-ef0123456789';
+  const ok = [
+    `/Videos/${id}/stream`, `/Videos/${id}/stream.mp4`, `/videos/${id}/stream.mkv`,
+    `/videos/${id}/master.m3u8`, `/videos/${id}/main.m3u8`, `/Videos/${id}/live.m3u8`,
+    `/videos/${dashed}/master.m3u8`, `/Videos/${dashed}/hls1/main/0.ts`, // dashed ids
+    `/videos/${id}/hls1/main/-1.mp4`, `/videos/${id}/hls1/main/12.m4s`, // fMP4 init + segments
+    `/Videos/${id}/hls/abc123/stream.m3u8`, `/Videos/${id}/hls/abc123/0.aac`, `/Videos/${id}/hls1/audio-eng/3.ts`,
+    `/Videos/${id}/${id}/Subtitles/2/0/Stream.vtt`,
+  ];
+  const bad = [
+    '/Users', '/System/Info', '/Items/' + id + '/Images/Primary', `/Items/${id}/PlaybackInfo`,
+    `/Videos/${id}/AdditionalParts`, `/Videos/${id}`, `/Videos/${id}/`, `/Videos/${id}/Trickplay/320/0.jpg`,
+    `/Videos/${id}/../../Users/x.m3u8`, `/Videos/${id}/%2e%2e/x.m3u8`, `/Videos/${id}//master.m3u8`, `/Videos/${id}\\master.m3u8`,
+    `/Videos/not-an-id/master.m3u8`, `/Videos/${id}/a/b/c/d/e.m3u8`, // too deep
+    `/Sessions/Playing`, `/Videos/ActiveEncodings`,
+  ];
+  for (const p of ok) assert.ok(isAllowedMediaPath(p), `should allow ${p}`);
+  for (const p of bad) assert.ok(!isAllowedMediaPath(p), `should block ${p}`);
+});
