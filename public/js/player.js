@@ -62,6 +62,7 @@ export async function mount(root, { id, goBack }) {
   const bEps = btn('Episodes', 'episodes', () => (menuEl ? closeMenu() : openEpisodes()), { text: 'Episodes', hidden: true });
   const bFull = btn('Fullscreen', 'fullscreen', () => toggleFullscreen(), { hidden: IN_APP || !document.fullscreenEnabled });
   const bExit = btn('Back', 'back', () => exit());
+  for (const b of [bEps, bMenu]) b.querySelector('span')?.classList.add('lbl');
   const controls = [bExit, bPrev, bPlay, bBack, bFwd, bNext, bEps, bSpeed, bMenu, bMute, bFull];
 
   // Artwork shown while the stream starts (landscape backdrop; episodes have none, so their still).

@@ -7,7 +7,7 @@
  *   - shell files are fetched network-first, so an update to r_flix shows up on the next load
  *     (the cache is only a fallback), never a stale app.
  */
-const CACHE = 'rflix-shell-v7';
+const CACHE = 'rflix-shell-v8';
 // The WHOLE app shell, so it opens even when the server is slow, restarting or unreachable. (Keep in sync
 // with public/js: a test fails if a script is missing from this list.) Video, API and artwork are never listed.
 const PRECACHE = [

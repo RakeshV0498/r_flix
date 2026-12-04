@@ -380,16 +380,38 @@ export class Catalogue {
       .forEach(([genre]) => defs.push([`genre-${genre}`, genre, 'poster', byAdded.filter((g) => this.pick(g).item.genres.includes(genre)).slice(0, 30), {}]));
 
     const featuredGroup = this.featuredGroup(byAdded);
+    const carouselGroups = this.carouselGroups(byAdded);
     const cont = await this.continueWatching(user);
     // One overlay request per server covers every card on the page.
-    const all = [...new Map([...defs.flatMap((d) => d[3]), ...(featuredGroup ? [featuredGroup] : [])].map((g) => [g.uid, g])).values()];
+    const all = [...new Map([...defs.flatMap((d) => d[3]), ...(featuredGroup ? [featuredGroup] : []), ...carouselGroups].map((g) => [g.uid, g])).values()];
     const ov = await this.overlay(user, all);
     const toCard = (g) => this.card(g, ov?.get(g.uid));
 
     const rows = [];
     if (cont.length) rows.push({ id: 'continue', title: 'Continue Watching', kind: 'landscape', items: cont });
     for (const [id, title, kind, groups, extra] of defs) if (groups.length) rows.push({ id, title, kind, items: groups.map(toCard), ...extra });
-    return { featured: featuredGroup ? toCard(featuredGroup) : null, rows };
+    return { featured: featuredGroup ? toCard(featuredGroup) : null, carousel: carouselGroups.map(toCard), rows };
+  }
+
+  /**
+   * Home carousel: the newest movies and shows, taken in turn from each server so both are represented
+   * (a title on several servers counts for its first one). Needs artwork and a synopsis to look right.
+   */
+  carouselGroups(byAdded, n = 6) {
+    const ok = byAdded.filter((g) => {
+      const v = this.pick(g);
+      return this.isUp(v.s) && v.item.hasBackdrop && v.item.overview;
+    });
+    const lanes = new Map(); // server slot -> its newest titles
+    for (const g of ok) {
+      const s = this.pick(g).s;
+      if (!lanes.has(s)) lanes.set(s, []);
+      lanes.get(s).push(g);
+    }
+    const out = [];
+    const queues = [...lanes.values()];
+    while (out.length < n && queues.some((q) => q.length)) for (const q of queues) if (q.length && out.length < n) out.push(q.shift());
+    return out.sort((a, b) => maxAdded(b) - maxAdded(a));
   }
 
   /** Hero title: rotates hourly among the newest titles that have a backdrop and a synopsis. */

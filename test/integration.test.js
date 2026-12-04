@@ -108,6 +108,15 @@ test('"More like this" lists same-type titles that share a genre, not the title 
   assert.equal((await admin.get('/api/items/bad/similar')).status, 400);
 });
 
+test('home carousel: newest titles, drawn from both servers, each with artwork', async () => {
+  const { carousel } = await home();
+  assert.ok(carousel.length >= 2 && carousel.length <= 6);
+  assert.ok(carousel.every((c) => c.backdrop && c.overview));
+  assert.equal(new Set(carousel.map((c) => c.id)).size, carousel.length);
+  const servers = new Set(carousel.flatMap((c) => c.servers));
+  assert.ok(servers.size >= 2, `expected both servers, got ${[...servers]}`);
+});
+
 test('resume merges across servers; progress is written to every reachable copy', async () => {
   const film = findCard((await home()).rows, 'Shared Film');
   const p = (await admin.get(`/api/play/${film.id}`)).body;
