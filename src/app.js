@@ -301,6 +301,12 @@ export function createApp({ dataDir, trustProxy = false, legacy = { servers: [],
     res.json({ ...d, inList: listedGroups(req.user.id).some((g) => g.uid === d.id) });
   }));
 
+  api.get('/items/:uid/similar', wrap(async (req, res) => {
+    if (!decodeUid(req.params.uid)) throw new HttpError(400, 'Bad item id');
+    await catalogue.ensureLoaded();
+    res.json({ items: await catalogue.similar(req.params.uid, req.user) });
+  }));
+
   api.get('/items/:uid/episodes', wrap(async (req, res) => {
     await catalogue.ensureLoaded();
     const group = catalogue.groupFor(req.params.uid);
@@ -311,7 +317,7 @@ export function createApp({ dataDir, trustProxy = false, legacy = { servers: [],
   api.get('/play/:uid', wrap(async (req, res) => {
     const exclude = new Set(String(req.query.exclude || '').split(',').filter(Boolean).map(Number));
     const start = req.query.start !== undefined ? Number(req.query.start) : undefined;
-    res.json(await playback.prepare(req.params.uid, req.user, { exclude, start, forceTranscode: req.query.transcode === '1', audio: req.query.audio !== undefined && /^\d{1,3}$/.test(String(req.query.audio)) ? Number(req.query.audio) : undefined }));
+    res.json(await playback.prepare(req.params.uid, req.user, { exclude, start, forceTranscode: req.query.transcode === '1', quality: Number(req.query.quality) > 0 ? Number(req.query.quality) : undefined, audio: req.query.audio !== undefined && /^\d{1,3}$/.test(String(req.query.audio)) ? Number(req.query.audio) : undefined }));
   }));
 
   api.post('/progress', wrap(async (req, res) => {

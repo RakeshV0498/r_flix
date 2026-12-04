@@ -570,6 +570,27 @@ export class Catalogue {
     return data;
   }
 
+  /**
+   * "More like this": same type, scored by shared genres, nearby year and rating. Local (no server calls),
+   * so it works with a server offline.
+   */
+  async similar(uid, user, limit = 14) {
+    const group = this.groupFor(uid);
+    if (!group) return [];
+    const me = this.pick(group).item;
+    const mine = new Set(me.genres);
+    const scored = [];
+    for (const g of this.groups) {
+      if (g === group || g.type !== group.type) continue;
+      const m = this.pick(g).item;
+      const shared = m.genres.filter((x) => mine.has(x)).length;
+      if (!shared) continue;
+      const near = me.year && m.year ? Math.max(0, 1 - Math.abs(me.year - m.year) / 15) : 0;
+      scored.push([shared * 3 + near + (m.rating || 0) / 10, g]);
+    }
+    return this.cards(user, scored.sort((a, b) => b[0] - a[0]).slice(0, limit).map(([, g]) => g));
+  }
+
   /** Full details for the title page. Live-fetched so this user's watch state is current. */
   async details(uid, user) {
     const group = this.groupFor(uid);

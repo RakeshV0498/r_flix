@@ -88,7 +88,7 @@ Everyone can change their own display name and password under **My account**.
 | Request timeout | `8000` ms | How long to wait for a server to answer an ordinary request |
 | Video start timeout | `90` s | How long to wait for a server to *start* a video (a transcode beginning, a cold disk, a remote mount). A slow answer never marks a server offline; only the periodic health check does |
 | Match duplicates by title + year | on | For items with no TMDB/IMDb/TVDB id |
-| Maximum bitrate | `12` Mbit/s | All video is relayed through r_flix's network port; keep it within what that can carry |
+| Maximum bitrate | `40` Mbit/s | All video is relayed through r_flix's network port; keep it within what that can carry |
 | Allow HEVC | off | Turn on if your browsers/TVs decode H.265 (Safari, most smart TVs, most recent phones). **Strongly recommended with a small Jellyfin server (a Raspberry Pi) and anime or other HEVC files:** Jellyfin then copies the video instead of re-encoding it, so the server does almost no work. Devices that cannot decode HEVC will not play those files |
 | Direct-play audio | `aac,mp3,opus,flac` | Audio codecs your devices can play inside MP4 |
 | Always transcode | off | Debugging only |
@@ -215,6 +215,18 @@ When a video won't play, r_flix now says why on the player, and writes the detai
 | "… is taking too long to respond" / "took too long to start the video" | The server is slow to start the stream (a transcode starting on a small machine, a cold or remote disk). Raise **Admin → Settings → Video start timeout**, or lower the maximum bitrate so Jellyfin has less to transcode. |
 | "The server answered with an error (500)" | Jellyfin couldn't read or transcode the file: check its own log and that the media drive/mount is available. |
 | "The server sent the video, but this browser could not play its format" | The browser couldn't decode what Jellyfin produced. r_flix already asks Jellyfin for 8-bit video when it transcodes (10-bit H.264, common with anime, can't be decoded by phones). The message ends with hls.js's technical reason and the codecs announced; the `[play]` log line shows the source and the transcode target. Try **Always transcode** in Settings, or allow HEVC if your device supports it. |
+
+### "The file is great but the picture looks soft or washed out"
+
+Open the player's **Audio & subtitles** panel (Menu key on a TV remote, or `a`): the grey box at the top says what the file is and whether you are getting it as it is (**Original quality**) or **Converted by the server**, with Jellyfin's reason. Typical causes:
+
+- **Converted at a low bitrate.** Anything above **Admin → Settings → Maximum bitrate** is re-encoded down to that limit. The default is 40 Mbit/s; if you lowered it (for example to 12) to protect a slow upload, raise it again for viewing at home. Viewers can also pick a lower **Quality** in the player, never a higher one than the admin allows.
+- **HDR / Dolby Vision looks grey and washed out.** The device is not HDR, so Jellyfin must convert HDR to SDR. Turn on **tone mapping** in Jellyfin (*Dashboard → Playback → Transcoding*, hardware or software tone mapping). r_flix cannot do this for it.
+- **10-bit video is converted to 8-bit** (phones and most browsers cannot show 10-bit H.264). Turning on **Allow HEVC** lets 10-bit HEVC through untouched on devices that support it.
+- **Stereo only.** r_flix asks Jellyfin for stereo AAC audio, so surround tracks are mixed down.
+- **Software transcoding on a small server** looks worse than a direct play because the encoder has to run fast. Files that play directly (MP4 with H.264 and AAC/MP3) are never re-encoded.
+
+The player also has **Skip Intro / Skip Credits** (when Jellyfin 10.10+ has marked them, for example with an intro-skipper plugin), **Up next** before the credits, an **Episodes** list, **More like this**, and **My List**.
 
 ### Small Jellyfin servers, anime and HEVC
 

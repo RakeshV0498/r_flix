@@ -358,6 +358,19 @@ export class JellyfinServer extends EventEmitter {
     return r?.Items || [];
   }
 
+  /**
+   * Intro / recap / credits time ranges (Jellyfin 10.10+ "media segments", filled by its Intro Skipper support
+   * or chapter analysis). Best-effort: older servers or titles without segments just return [].
+   */
+  async mediaSegments(id) {
+    try {
+      const r = await this.json(`/MediaSegments/${id}`, { timeoutMs: 2500 });
+      return r?.Items || [];
+    } catch {
+      return [];
+    }
+  }
+
   /** Ask Jellyfin whether the item can be direct-played, and how to transcode if not. */
   async playbackInfo(id, body, userId) {
     userId ||= await this.userId();

@@ -13,7 +13,7 @@ export const DEFAULTS = {
   requestTimeoutMs: 8000, // Jellyfin API call timeout
   dedupe: { fallbackToTitleYear: true },
   playback: {
-    maxBitrateMbps: 12,
+    maxBitrateMbps: 40, // home-LAN friendly; lower it when sharing over a slow upload
     allowHevc: false,
     directPlayAudio: 'aac,mp3,opus,flac',
     forceTranscode: false,

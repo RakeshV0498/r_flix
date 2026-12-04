@@ -3,6 +3,7 @@ import { h, fmtRuntime, fmtTime } from './util.js';
 import { get, put, del, img } from './api.js';
 import { metaLine } from './home.js';
 import { icon } from './icons.js';
+import { row } from './cards.js';
 
 /** Which episode should "Play" start? In-progress first, then first unwatched, else the first. */
 export function pickEpisode(flat) {
@@ -106,6 +107,10 @@ export async function mount(root, { id, query }) {
     draw();
   }
   root.replaceChildren(...parts);
+  // "More like this" arrives after the page is already usable.
+  get(`/api/items/${id}/similar`).then(({ items }) => {
+    if (items.length && root.isConnected) root.append(h('div', { class: 'rows more-like' }, row({ title: 'More like this', items, kind: 'poster' })));
+  }).catch(() => { /* optional */ });
   return cleanup;
 }
 

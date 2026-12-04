@@ -21,6 +21,9 @@ const SEEK_S = 10;
 // Holding or repeating ←/→ speeds up: 10 s, 10 s, 20 s, 30 s, 60 s, 60 s, 120 s (resets after a pause).
 const SEEK_MULT = [1, 1, 2, 3, 6, 6, 12];
 const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
+// Viewer-chosen bitrate ceilings (Mbit/s). "Auto" = the most the admin allows. Lower ones save bandwidth.
+const QUALITIES = [['Auto (best)', 'auto'], ['4K / 40 Mbps', 40], ['1080p / 16 Mbps', 16], ['720p / 6 Mbps', 6], ['480p / 2.5 Mbps', 2.5]];
+const NEXT_EARLY_S = 25; // show "Next episode" this long before the end when no credits marker is known
 const SUB_SIZES = [['Small', 'sm'], ['Medium', 'md'], ['Large', 'lg']];
 const IN_APP = /rflix-androidtv/.test(navigator.userAgent); // the Android TV wrapper: system handles fullscreen
 
@@ -30,7 +33,7 @@ export async function mount(root, { id, goBack }) {
     info: null, hls: null, exclude: new Set(), forceTranscode: false, failovers: 0,
     started: false, stopped: false, reportTimer: null, hideTimer: null, nextTimer: null,
     dragging: false, wakeLock: null, destroyed: false,
-    audio: undefined, defaultAudio: undefined, audioChecked: false, sub: -1, seekN: 0, seekDir: 0, seekAt: 0, pending: null, seekTimer: null,
+    quality: store.get('rflix.quality', 'auto'), nextDismissed: false, nextCard: null, audio: undefined, defaultAudio: undefined, audioChecked: false, sub: -1, seekN: 0, seekDir: 0, seekAt: 0, pending: null, seekTimer: null,
   };
 
   // ---------------------------------------------------------------- DOM
@@ -56,15 +59,18 @@ export async function mount(root, { id, goBack }) {
   const bSpeed = btn('Playback speed', 'speed', () => cycleSpeed(), { text: '1×' });
   const bMenu = btn('Audio and subtitles', 'audio', () => (menuEl ? closeMenu() : openMenu()), { text: 'Audio & subtitles' });
   const bMute = btn('Mute', 'volume', () => { video.muted = !video.muted; });
+  const bEps = btn('Episodes', 'episodes', () => (menuEl ? closeMenu() : openEpisodes()), { text: 'Episodes', hidden: true });
   const bFull = btn('Fullscreen', 'fullscreen', () => toggleFullscreen(), { hidden: IN_APP || !document.fullscreenEnabled });
   const bExit = btn('Back', 'back', () => exit());
-  const controls = [bExit, bPrev, bPlay, bBack, bFwd, bNext, bSpeed, bMenu, bMute, bFull];
+  const controls = [bExit, bPrev, bPlay, bBack, bFwd, bNext, bEps, bSpeed, bMenu, bMute, bFull];
 
   // Artwork shown while the stream starts (landscape backdrop; episodes have none, so their still).
   const cover = h('img', { class: 'p-cover', alt: '', src: img(id, 'Backdrop', 1280) });
   cover.addEventListener('error', () => {
     if (!cover.dataset.fallback) { cover.dataset.fallback = '1'; cover.src = img(id, 'Primary', 1280); } else cover.remove();
   });
+  // "Skip Intro" / "Skip Recap" / "Skip Credits": appears while playback is inside a known segment.
+  const skipBtn = h('button', { class: 'btn primary p-skip', hidden: true, onclick: () => skipSegment() });
   const center = h('div', { class: 'p-center' });
   const spinner = h('div', { class: 'spinner' });
   const wrap = h(
@@ -72,11 +78,12 @@ export async function mount(root, { id, goBack }) {
     { class: 'player show-controls buffering loading' },
     video,
     cover,
+    skipBtn,
     h('div', { class: 'p-top' }, bExit, h('div', null, title, sub)),
     center,
     h('div', { class: 'p-bottom' },
       h('div', { class: 'p-seek' }, seek, time),
-      h('div', { class: 'p-btns' }, bPrev, bPlay, bBack, bFwd, bNext, h('span', { class: 'p-spacer' }), bSpeed, bMenu, bMute, bFull)),
+      h('div', { class: 'p-btns' }, bPrev, bPlay, bBack, bFwd, bNext, h('span', { class: 'p-spacer' }), bEps, bSpeed, bMenu, bMute, bFull)),
   );
   center.append(spinner);
   root.replaceChildren(wrap);
@@ -220,6 +227,7 @@ export async function mount(root, { id, goBack }) {
       const cur = [...wrap.classList].find((c) => /^sub-(sm|md|lg)$/.test(c))?.slice(4);
       add('Subtitle size', SUB_SIZES.map(([label, cls]) => ({ label, on: cur === cls, pick: () => { setSubSize(cls); openMenu(at()); } })));
     }
+    add('Quality', QUALITIES.map(([label, v]) => ({ label, on: String(S.quality) === String(v), pick: () => { closeMenu(); setQuality(v); } })));
     add('Speed', SPEEDS.map((r) => ({ label: r === 1 ? 'Normal' : `${r}×`, on: video.playbackRate === r, pick: () => { setSpeed(r); openMenu(at()); } })));
 
     const at = () => {
@@ -234,6 +242,7 @@ export async function mount(root, { id, goBack }) {
         return h('div', { class: 'p-col', role: 'menu', 'aria-label': c.name }, h('div', { class: 'p-col-h' }, c.name), ...c.btns);
       }));
     menuEl.columns = columns;
+    menuEl.append(h('div', { class: 'p-stat' }, statsText()));
     wrap.append(menuEl);
     const col = columns[Math.min(focus.col, columns.length - 1)];
     const sel = focus.row >= 0 ? focus.row : Math.max(0, col.items.findIndex((x) => x.on));
@@ -256,6 +265,81 @@ export async function mount(root, { id, goBack }) {
       r = Math.min(r, cols[c].btns.length - 1);
     }
     cols[c].btns[r].focus();
+  }
+
+  /** One plain-English line: what the file is and what is actually being delivered. */
+  function statsText() {
+    const i = S.info;
+    if (!i) return '';
+    const src = i.source || {};
+    const res = src.height ? `${src.width}×${src.height}` : '';
+    const file = [res, src.videoCodec?.toUpperCase(), src.bitDepth > 8 ? `${src.bitDepth}-bit` : '', src.range && src.range !== 'SDR' ? src.range : '', src.videoBitrateMbps ? `${src.videoBitrateMbps} Mbps` : ''].filter(Boolean).join(' · ');
+    const how = i.playMethod === 'DirectPlay' ? 'Original quality (direct play)' : i.playMethod === 'DirectStream' ? 'Original video (remuxed)' : `Converted by the server (limit ${i.maxMbps} Mbps)`;
+    const why = i.playMethod === 'Transcode' && i.transcodeReasons?.length ? ` — ${i.transcodeReasons.map((r) => r.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase()).join(', ')}` : '';
+    return `File: ${file || 'unknown'}\nPlaying: ${how}${why}`;
+  }
+
+  function setQuality(v) {
+    if (String(v) === String(S.quality)) return;
+    S.quality = v;
+    store.set('rflix.quality', v);
+    S.forceTranscode = false;
+    toast(`Quality: ${QUALITIES.find(([, x]) => String(x) === String(v))?.[0]}`);
+    start(S.pending ?? video.currentTime);
+  }
+
+  // ---- Skip Intro / Recap / Credits
+  const SEG_LABEL = { intro: 'Skip Intro', recap: 'Skip Recap', outro: 'Skip Credits', credits: 'Skip Credits', preview: 'Skip Preview', commercial: 'Skip' };
+  function currentSegment() {
+    const t = video.currentTime;
+    return (S.info?.segments || []).find((x) => t >= x.start && t < x.end - 1 && (x.type !== 'outro' || x.end - t > 3));
+  }
+  function skipSegment() {
+    const seg = currentSegment();
+    if (!seg) return;
+    const d = duration();
+    if (seg.type === 'outro' && S.info?.next && (!d || seg.end >= d - 5)) return playNext(); // credits run to the end: go straight to the next episode
+    video.currentTime = seg.end;
+    skipBtn.hidden = true;
+  }
+  function updateSkip() {
+    const seg = currentSegment();
+    if (seg) {
+      skipBtn.textContent = SEG_LABEL[seg.type] || 'Skip';
+      if (skipBtn.hidden) { skipBtn.hidden = false; if (!menuEl && !wrap.contains(document.activeElement)) skipBtn.focus({ preventScroll: true }); }
+    } else if (!skipBtn.hidden) {
+      if (document.activeElement === skipBtn) skipBtn.blur();
+      skipBtn.hidden = true;
+    }
+  }
+
+  // ---- Episodes panel (jump to another episode without leaving the player)
+  async function openEpisodes() {
+    const info = S.info;
+    if (!info?.seriesId) return;
+    menuEl?.remove();
+    let seasons;
+    try { seasons = (await get(`/api/items/${info.seriesId}/episodes`)).seasons; } catch { return toast('Could not load episodes'); }
+    const curSeason = seasons.find((s) => s.episodes.some((e) => e.id === id) || s.episodes.some((e) => e.id === info.next?.id || e.id === info.prev?.id)) || seasons[0];
+    const draw = (season, focus) => {
+      menuEl?.remove();
+      const seasonBtns = seasons.length > 1 ? seasons.map((s) => h('button', { class: 'p-opt', role: 'menuitemradio', 'aria-checked': String(s === season), onclick: () => draw(s, 'season') }, h('span', { class: 'tick' }, s === season ? icon('check') : null), h('span', null, s.name))) : [];
+      const epBtns = season.episodes.map((e) => h('button', { class: 'p-opt ep-opt', role: 'menuitem', 'aria-checked': String(e.id === id), disabled: !e.available, onclick: () => { sendStop(); location.replace(`#/watch/${e.id}`); } },
+        h('span', { class: 'tick' }, e.id === id ? icon('play') : null),
+        h('span', null, `${e.number ?? '•'}. ${e.title}${e.played ? '  ✓' : ''}${e.progress != null && !e.played ? `  (${Math.round(e.progress)}%)` : ''}`)));
+      const cols = [];
+      if (seasonBtns.length) cols.push({ btns: seasonBtns, head: 'Season' });
+      cols.push({ btns: epBtns, head: 'Episodes' });
+      menuEl = h('div', { class: 'p-menu p-eps', role: 'dialog', 'aria-label': 'Episodes' },
+        ...cols.map((c) => h('div', { class: 'p-col', role: 'menu' }, h('div', { class: 'p-col-h' }, c.head), ...c.btns)));
+      menuEl.columns = cols.map((c) => ({ btns: c.btns, items: c.btns }));
+      wrap.append(menuEl);
+      const target = focus === 'season' && seasonBtns.length ? seasonBtns[seasons.indexOf(season)] : epBtns.find((b) => b.getAttribute('aria-checked') === 'true') || epBtns[0];
+      target?.focus();
+      target?.scrollIntoView({ block: 'center' });
+      showControls();
+    };
+    draw(curSeason);
   }
 
   function playPrev() {
@@ -296,6 +380,7 @@ export async function mount(root, { id, goBack }) {
     if (at != null) q.set('start', String(Math.floor(at)));
     if (S.forceTranscode) q.set('transcode', '1');
     if (S.audio !== undefined && S.audio !== S.defaultAudio) q.set('audio', String(S.audio));
+    if (S.quality !== 'auto') q.set('quality', String(S.quality));
     let info;
     try {
       info = await get(`/api/play/${id}?${q}`);
@@ -325,6 +410,11 @@ export async function mount(root, { id, goBack }) {
     sub.textContent = info.subtitle || '';
     bNext.hidden = !info.next;
     bPrev.hidden = !info.prev;
+    bEps.hidden = !info.seriesId;
+    S.nextDismissed = false;
+    S.nextCard?.remove();
+    S.nextCard = null;
+    skipBtn.hidden = true;
     closeMenu({ refocus: false });
     attach(info, info.startSeconds);
     if (info.startSeconds > 0 && at == null) {
@@ -344,7 +434,7 @@ export async function mount(root, { id, goBack }) {
       if (window.Hls?.isSupported()) {
         const hls = new Hls({
           startPosition: startAt > 0 ? startAt : -1,
-          maxBufferLength: 30, maxMaxBufferLength: 60, maxBufferSize: 30 * 1000 * 1000, backBufferLength: 20, // modest: TVs/phones have little RAM
+          maxBufferLength: 40, maxMaxBufferLength: 90, maxBufferSize: 60 * 1000 * 1000, backBufferLength: 20, // enough runway for high-bitrate video, still modest for TVs/phones
           enableWorker: true,
         });
         S.hls = hls;
@@ -477,24 +567,40 @@ export async function mount(root, { id, goBack }) {
     location.replace(`#/watch/${S.info.next.id}`);
   }
 
-  function showNextCard() {
+  /** The "Next episode" card. `auto` = playback has ended: count down and play. Otherwise it is an early offer (credits). */
+  function showNextCard(auto) {
     const next = S.info.next;
+    S.nextCard?.remove();
+    clearInterval(S.nextTimer);
     let left = NEXT_COUNTDOWN_S;
-    const label = h('span', null, `Next episode in ${left}s`);
+    const label = h('span', null, auto ? `Next episode in ${left}s` : 'Up next');
     const card = h('div', { class: 'p-next' },
       h('div', null, label),
       h('div', { class: 'p-sub' }, next.title),
       h('div', { class: 'actions' },
         h('button', { class: 'btn primary', 'data-autofocus': '', onclick: playNext }, icon('play'), 'Play now'),
-        h('button', { class: 'btn', onclick: () => { clearInterval(S.nextTimer); card.remove(); exit(); } }, 'Close')));
+        h('button', { class: 'btn', onclick: () => { clearInterval(S.nextTimer); card.remove(); S.nextCard = null; S.nextDismissed = true; if (auto) exit(); } }, auto ? 'Close' : 'Watch credits')));
+    S.nextCard = card;
     wrap.append(card);
     wrap.classList.add('show-controls');
-    card.querySelector('button').focus();
-    S.nextTimer = setInterval(() => {
-      left--;
-      label.textContent = `Next episode in ${left}s`;
-      if (left <= 0) { clearInterval(S.nextTimer); playNext(); }
-    }, 1000);
+    if (auto || !wrap.contains(document.activeElement) || document.activeElement === skipBtn) card.querySelector('button').focus();
+    if (auto) {
+      S.nextTimer = setInterval(() => {
+        left--;
+        label.textContent = `Next episode in ${left}s`;
+        if (left <= 0) { clearInterval(S.nextTimer); playNext(); }
+      }, 1000);
+    }
+  }
+
+  /** Offer the next episode as the credits start: at the "outro" marker if Jellyfin has one, else near the end. */
+  function maybeOfferNext() {
+    if (!S.info?.next || S.nextCard || S.nextDismissed) return;
+    const d = duration();
+    if (!d || video.paused) return;
+    const outro = (S.info.segments || []).find((x) => x.type === 'outro' && x.end >= d - 8);
+    const at = outro ? outro.start : d - NEXT_EARLY_S;
+    if (video.currentTime >= at && d > 120) showNextCard(false);
   }
 
   // ---------------------------------------------------------------- media events
@@ -530,10 +636,12 @@ export async function mount(root, { id, goBack }) {
     time.textContent = `${fmtTime(video.currentTime)} / ${fmtTime(d)}`;
     if (!S.dragging && d) seek.value = String(Math.round((video.currentTime / d) * 1000));
     fillSeek();
+    updateSkip();
+    maybeOfferNext();
   });
   on(video, 'ended', () => {
     sendStop();
-    if (S.info?.next) showNextCard();
+    if (S.info?.next && !S.nextDismissed) showNextCard(true);
     else exit();
   });
   on(video, 'error', () => onFailure(`media error ${video.error?.code ?? ''}`));
@@ -557,7 +665,7 @@ export async function mount(root, { id, goBack }) {
   function onKey(e) {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     const a = document.activeElement;
-    const inControls = wrap.contains(a) && a.tagName === 'BUTTON';
+    const inControls = wrap.contains(a) && a.tagName === 'BUTTON' && a !== skipBtn;
     const key = e.key;
     const code = e.keyCode;
     let handled = true;
@@ -578,6 +686,8 @@ export async function mount(root, { id, goBack }) {
       else exit();
     } else if ((key === 'Enter' || key === ' ') && inControls) {
       handled = false; // the focused button handles it natively
+    } else if (key === 'Enter' && !skipBtn.hidden && !inControls) {
+      skipSegment();
     } else if (key === ' ' || key === 'Enter' || key === 'k' || key === 'MediaPlayPause' || key === 'MediaPlay' || key === 'MediaPause' || code === 415 || code === 19 || code === 179) {
       if (code === 415 && !video.paused) { /* play key while playing: ignore */ } else if (code === 19 && video.paused) { /* pause key while paused */ } else toggle();
     } else if (key === 'ArrowLeft' || key === 'ArrowRight') {
@@ -596,6 +706,7 @@ export async function mount(root, { id, goBack }) {
     else if (key === 'm') video.muted = !video.muted;
     else if (key === 'f') toggleFullscreen();
     else if (key === 'c') cycleSubs();
+    else if (key === 'i') toast(statsText().replace('\n', '  |  '));
     else if (key === 'a' || key === 's' || key === 'ContextMenu' || key === 'Info' || code === 82) openMenu();
     else if (key === '>' || key === '.') stepSpeed(1);
     else if (key === '<' || key === ',') stepSpeed(-1);

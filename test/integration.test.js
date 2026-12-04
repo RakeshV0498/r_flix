@@ -90,6 +90,24 @@ test('My List: add, list, home row, details flag, remove, per person', async () 
   assert.ok(!(await admin.get('/api/home')).body.rows.some((r) => r.id === 'mylist'));
 });
 
+test('playback reports the source, intro segments, and honours a lower viewer quality (never a higher one)', async () => {
+  const id = findCard((await home()).rows, 'Only On A').id;
+  const p = (await admin.get(`/api/play/${id}`)).body;
+  assert.deepEqual([p.source.width, p.source.height, p.source.videoCodec, p.source.range], [1920, 1080, 'h264', 'SDR']);
+  assert.deepEqual(p.segments, [{ type: 'intro', start: 5, end: 15 }]);
+  const cap = p.maxMbps;
+  assert.equal((await admin.get(`/api/play/${id}?quality=4`)).body.maxMbps, 4);
+  assert.equal((await admin.get(`/api/play/${id}?quality=9999`)).body.maxMbps, cap); // clamped to the admin's maximum
+});
+
+test('"More like this" lists same-type titles that share a genre, not the title itself', async () => {
+  const film = findCard((await home()).rows, 'Only On A');
+  const { items } = (await admin.get(`/api/items/${film.id}/similar`)).body;
+  assert.ok(items.length > 0);
+  assert.ok(items.every((i) => i.type === 'Movie' && i.id !== film.id));
+  assert.equal((await admin.get('/api/items/bad/similar')).status, 400);
+});
+
 test('resume merges across servers; progress is written to every reachable copy', async () => {
   const film = findCard((await home()).rows, 'Shared Film');
   const p = (await admin.get(`/api/play/${film.id}`)).body;

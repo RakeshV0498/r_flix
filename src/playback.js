@@ -87,9 +87,10 @@ export class Playback {
    * @param {import('./catalogue.js').UserCtx} user  whose watch state decides the resume position
    * @param {{exclude?:Set<number>, start?:number, forceTranscode?:boolean}} opts
    *   exclude: server slots to skip (the player passes the one that just failed)
+   *   quality: viewer's bitrate ceiling in Mbit/s (never above the admin's maximum; omitted = the admin's maximum)
    *   audio: Jellyfin stream index of the audio track the viewer picked (needs a remux/transcode unless it is the default)
    */
-  async prepare(uid, user, { exclude = new Set(), start, forceTranscode = false, audio } = {}) {
+  async prepare(uid, user, { exclude = new Set(), start, forceTranscode = false, audio, quality } = {}) {
     const variants = decodeUid(uid);
     if (!variants) throw new HttpError(400, 'Bad item id');
     const usable = variants.filter((v) => this.reg.get(v.s) && !exclude.has(v.s) && this.reg.get(v.s).online !== false);
@@ -109,6 +110,10 @@ export class Playback {
 
     const force = forceTranscode || this.cfg.playback.forceTranscode;
     const wantAudio = Number.isInteger(audio) && audio >= 0 ? audio : undefined;
+    // The viewer can ask for LESS than the admin allows (slow connection), never more.
+    const cap = this.profile.MaxStreamingBitrate;
+    const bitrate = Number.isFinite(quality) && quality > 0 ? Math.min(cap, Math.max(500_000, Math.round(quality * 1_000_000))) : cap;
+    const profile = bitrate === cap ? this.profile : { ...this.profile, MaxStreamingBitrate: bitrate, MaxStaticBitrate: bitrate };
     let lastErr;
     for (const v of usable) {
       const srv = this.reg.get(v.s);
@@ -116,8 +121,8 @@ export class Playback {
         const info = await srv.playbackInfo(
           v.id,
           {
-            DeviceProfile: this.profile,
-            MaxStreamingBitrate: this.profile.MaxStreamingBitrate,
+            DeviceProfile: profile,
+            MaxStreamingBitrate: bitrate,
             AutoOpenLiveStream: false,
             // A browser plays only the file's default audio track, so another track needs Jellyfin to remux (HLS).
             EnableDirectPlay: !force && wantAudio === undefined,
@@ -129,7 +134,7 @@ export class Playback {
         );
         const ms = info?.MediaSources?.[0];
         if (!ms || info.ErrorCode) throw new Error(info?.ErrorCode || 'no playable media source');
-        return await this._describe({ v, srv, info, ms, meta, ud, start, force, user, wantAudio });
+        return await this._describe({ v, srv, info, ms, meta, ud, start, force, user, wantAudio, bitrate });
       } catch (err) {
         lastErr = err; // try the next copy on another server
       }
@@ -138,7 +143,7 @@ export class Playback {
     throw new HttpError(502, `Could not start playback: ${lastErr?.publicMessage || (lastErr?.status ? `the server answered ${lastErr.status}` : 'unknown error')}`);
   }
 
-  async _describe({ v, srv, info, ms, meta, ud, start, force, user, wantAudio }) {
+  async _describe({ v, srv, info, ms, meta, ud, start, force, user, wantAudio, bitrate }) {
     const playSessionId = info.PlaySessionId;
     let url, mode, playMethod;
     if (ms.SupportsDirectPlay && !force) {
@@ -211,8 +216,31 @@ export class Playback {
       default: s.Index === defaultAudio,
     }));
 
+    // What the file is, and what the viewer is getting: shown in the player so "why does this look soft?" has an answer.
+    const vstream = (ms.MediaStreams || []).find((x) => x.Type === 'Video');
+    const astream = audioStreams.find((s) => s.Index === (wantAudio ?? defaultAudio)) || audioStreams[0];
+    const source = {
+      container: ms.Container || null,
+      width: vstream?.Width || null,
+      height: vstream?.Height || null,
+      videoCodec: vstream?.Codec || null,
+      bitDepth: vstream?.BitDepth || null,
+      range: vstream?.VideoRangeType || vstream?.VideoRange || null, // SDR, HDR10, DOVI, HLG ...
+      videoBitrateMbps: vstream?.BitRate ? Math.round(vstream.BitRate / 1e5) / 10 : ms.Bitrate ? Math.round(ms.Bitrate / 1e5) / 10 : null,
+      audioCodec: astream?.Codec || null,
+      channels: astream?.Channels || null,
+    };
+    const segments = (await srv.mediaSegments(v.id))
+      .map((s) => ({ type: String(s.Type || '').toLowerCase(), start: Math.floor((s.StartTicks || 0) / 1e7), end: Math.ceil((s.EndTicks || 0) / 1e7) }))
+      .filter((s) => ['intro', 'recap', 'outro', 'commercial', 'preview'].includes(s.type) && s.end > s.start)
+      .sort((a, b) => a.start - b.start);
+
     const isEp = meta?.Type === 'Episode';
     const out = {
+      source,
+      segments,
+      transcodeReasons: reasons ? decodeURIComponent(reasons).split(',').filter(Boolean) : [],
+      maxMbps: Math.round(bitrate / 1e5) / 10,
       url,
       mode,
       playMethod,

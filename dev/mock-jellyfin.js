@@ -215,7 +215,7 @@ export function createMockJellyfin(o) {
     const ms = {
       Id: it.Id, Container: 'mp4', RunTimeTicks: it.RunTimeTicks, ETag: 'etag', SupportsDirectPlay: direct, SupportsDirectStream: direct, SupportsTranscoding: true,
       MediaStreams: [
-        { Type: 'Video', Codec: 'h264', Index: 0 },
+        { Type: 'Video', Codec: 'h264', Index: 0, Width: 1920, Height: 1080, BitDepth: 8, BitRate: 9_000_000, VideoRangeType: 'SDR' },
         { Type: 'Audio', Codec: 'aac', Index: 1, Channels: 2, Language: 'eng', DisplayTitle: 'English - AAC - Stereo', IsDefault: true },
         { Type: 'Audio', Codec: 'aac', Index: 3, Channels: 2, Language: 'jpn', DisplayTitle: 'Japanese - AAC - Stereo', IsDefault: false },
         { Type: 'Subtitle', Codec: 'subrip', Index: 2, IsTextSubtitleStream: true, DisplayTitle: 'English', Language: 'eng', IsDefault: false },
@@ -227,6 +227,9 @@ export function createMockJellyfin(o) {
     }
     res.json({ MediaSources: [ms], PlaySessionId });
   });
+
+  // Jellyfin 10.10+ media segments (intro skipper): every title has a 5-15 s intro here
+  app.get('/MediaSegments/:id', (req, res) => res.json({ Items: [{ Id: 'seg1', ItemId: req.params.id, Type: 'Intro', StartTicks: 5e7, EndTicks: 15e7 }], TotalRecordCount: 1 }));
 
   const report = (kind) => (req, res) => {
     reports.push({ kind, ...req.body });

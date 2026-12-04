@@ -14,6 +14,7 @@ const ICONS = {
   rewind: [false, '<polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/>'],
   forward: [false, '<polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>'],
   next: [true, '<polygon points="5 4 15 12 5 20 5 4"/><rect x="17.5" y="4" width="2.5" height="16" rx="1"/>'],
+  episodes: [false, '<rect x="3" y="4" width="18" height="4" rx="1.2"/><rect x="3" y="10" width="18" height="4" rx="1.2"/><rect x="3" y="16" width="18" height="4" rx="1.2"/>'],
   plus: [false, '<line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>'],
   prev: [true, '<polygon points="19 4 9 12 19 20 19 4"/><rect x="4" y="4" width="2.5" height="16" rx="1"/>'],
   audio: [false, '<path d="M4 6h16a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-8l-5 4v-4H4a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1z"/><line x1="8" y1="10" x2="16" y2="10"/><line x1="8" y1="13" x2="13" y2="13"/>'],
