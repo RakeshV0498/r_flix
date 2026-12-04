@@ -4,6 +4,9 @@ import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
+import android.media.MediaCodecInfo;
+import android.media.MediaCodecList;
+import android.webkit.JavascriptInterface;
 import android.content.SharedPreferences;
 import android.net.ConnectivityManager;
 import android.net.Network;
@@ -38,6 +41,7 @@ public class MainActivity extends Activity {
     private static final String KEY_URL = "url";        // Tailscale (remote) address, typed on the TV
     private static final String KEY_LOCAL = "local";    // home-network address, e.g. http://192.168.1.50:8080
     private static final String KEY_ASKED = "asked";
+    private static final int REQ_PLAY = 7;
     private static final String TAILSCALE_PKG = "com.tailscale.ipn";
 
     private FrameLayout root;
@@ -61,6 +65,7 @@ public class MainActivity extends Activity {
         root.setBackgroundColor(0xFF0A0A12);
         setContentView(root);
         setupWebView();
+        web.addJavascriptInterface(new NativeBridge(), "RflixNative");
         setupErrorView();
 
         if (localUrl().isEmpty() && remoteUrl().isEmpty()) askForUrl(false);
@@ -329,6 +334,82 @@ public class MainActivity extends Activity {
                 else { lastBack = now; Toast.makeText(this, "Press Back again to exit", Toast.LENGTH_SHORT).show(); }
             }
         });
+    }
+
+    /**
+     * What the web player uses to hand playback to the native ExoPlayer screen. Only pages from the r_flix address
+     * ever load in this WebView (other hosts are blocked), so only r_flix's own page can call it.
+     */
+    private class NativeBridge {
+        /** Comma-separated list of what this TV can decode, probed from its hardware (sent to the server). */
+        @JavascriptInterface public String caps() { return probeCaps(); }
+
+        /** Play a title natively. `json` = {id, url, mode, title, subtitle, startSeconds, ...} from /api/play. */
+        @JavascriptInterface public void play(String json) {
+            runOnUiThread(() -> {
+                Intent i = new Intent(MainActivity.this, PlayerActivity.class);
+                i.putExtra(PlayerActivity.EXTRA_JSON, json);
+                i.putExtra(PlayerActivity.EXTRA_BASE, baseUrl);
+                startActivityForResult(i, REQ_PLAY);
+            });
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int req, int result, Intent data) {
+        super.onActivityResult(req, result, data);
+        if (req != REQ_PLAY) return;
+        try {
+            org.json.JSONObject o = new org.json.JSONObject();
+            if (data != null) {
+                o.put("positionSeconds", data.getDoubleExtra("positionSeconds", 0));
+                o.put("ended", data.getBooleanExtra("ended", false));
+                if (data.hasExtra("nextId")) o.put("nextId", data.getStringExtra("nextId"));
+                if (data.hasExtra("prevId")) o.put("prevId", data.getStringExtra("prevId"));
+                if (data.hasExtra("error")) o.put("error", data.getStringExtra("error"));
+            }
+            web.evaluateJavascript("window.__rflixNativeDone && window.__rflixNativeDone(" + o + ")", null);
+        } catch (Exception ignored) { }
+    }
+
+    /** Ask Android's decoders (and the HDMI/audio output) what they can play. */
+    private String probeCaps() {
+        java.util.LinkedHashSet<String> caps = new java.util.LinkedHashSet<>();
+        caps.add("native");
+        caps.add("mkv");
+        try {
+            for (MediaCodecInfo info : new MediaCodecList(MediaCodecList.ALL_CODECS).getCodecInfos()) {
+                if (info.isEncoder()) continue;
+                for (String type : info.getSupportedTypes()) {
+                    switch (type.toLowerCase()) {
+                        case "video/hevc":
+                            caps.add("hevc");
+                            for (MediaCodecInfo.CodecProfileLevel pl : info.getCapabilitiesForType(type).profileLevels) {
+                                if (pl.profile == MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10
+                                    || pl.profile == MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10HDR10) caps.add("hevc10");
+                            }
+                            break;
+                        case "video/av01": caps.add("av1"); break;
+                        case "video/x-vnd.on2.vp9": caps.add("vp9"); break;
+                        case "audio/ac3": caps.add("ac3"); break;
+                        case "audio/eac3": caps.add("eac3"); break;
+                        case "audio/vnd.dts": case "audio/vnd.dts.hd": caps.add("dts"); break;
+                        case "audio/true-hd": caps.add("truehd"); break;
+                        case "audio/opus": caps.add("opus"); break;
+                        case "audio/flac": caps.add("flac"); break;
+                        default: break;
+                    }
+                }
+            }
+            // Surround formats can also be passed straight to an HDMI receiver / soundbar without decoding.
+            androidx.media3.exoplayer.audio.AudioCapabilities ac = androidx.media3.exoplayer.audio.AudioCapabilities.getCapabilities(this);
+            if (ac.supportsEncoding(androidx.media3.common.C.ENCODING_AC3)) caps.add("ac3");
+            if (ac.supportsEncoding(androidx.media3.common.C.ENCODING_E_AC3)) caps.add("eac3");
+            if (ac.supportsEncoding(androidx.media3.common.C.ENCODING_DTS) || ac.supportsEncoding(androidx.media3.common.C.ENCODING_DTS_HD)) caps.add("dts");
+            if (ac.supportsEncoding(androidx.media3.common.C.ENCODING_DOLBY_TRUEHD)) caps.add("truehd");
+            if (ac.getMaxChannelCount() >= 6) caps.add("surround");
+        } catch (Throwable ignored) { /* report what we have */ }
+        return android.text.TextUtils.join(",", caps);
     }
 
     /** Always full screen: hide the system bars (matters on phones; TVs have none). */

@@ -42,3 +42,14 @@ adb install -r app-release.apk
 
 or copy the APK to a USB stick / use "Send files to TV" and open it with a file manager (allow "install unknown apps").
 The TV must be signed in to Tailscale, or reach the server on your LAN.
+
+## Native player (ExoPlayer)
+
+Inside this app, playback runs in a native Media3 ExoPlayer screen instead of the WebView's `<video>`.
+The app asks the TV's own decoders what they support (HEVC/10-bit, AV1, VP9, AC-3/E-AC-3, DTS, TrueHD, 5.1)
+and the server then asks Jellyfin for the **original file** wherever possible, so video and sound match
+Jellyfin's own app. Everything else (browse, My List, search, resume, next episode, skip intro) stays in the web UI.
+
+Limits: audio/subtitle tracks picked inside the native screen are not remembered; converted (HLS) streams
+carry one audio track and WebVTT subtitles; DTS/TrueHD play only if the TV or receiver supports them.
+If the native player can't play a file, the web player's fallbacks (convert, then the other server) take over.

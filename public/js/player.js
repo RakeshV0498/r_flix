@@ -387,7 +387,7 @@ export async function mount(root, { id, goBack }) {
     if (S.forceTranscode) q.set('transcode', '1');
     if (S.audio !== undefined && S.audio !== S.defaultAudio) q.set('audio', String(S.audio));
     if (S.quality !== 'auto') q.set('quality', String(S.quality));
-    const caps = detectCaps();
+    const caps = window.RflixNative ? String(window.RflixNative.caps() || '').split(',').filter(Boolean) : detectCaps();
     if (caps.length) q.set('caps', caps.join(','));
     let info;
     try {
@@ -424,11 +424,38 @@ export async function mount(root, { id, goBack }) {
     S.nextCard = null;
     skipBtn.hidden = true;
     closeMenu({ refocus: false });
+    if (window.RflixNative) { startNative(info); return; }
     attach(info, info.startSeconds);
     if (info.startSeconds > 0 && at == null) {
       toast(`Resuming from ${fmtTime(info.startSeconds)}`, { label: 'Start over', fn: () => { video.currentTime = 0; } });
     }
     setupMediaSession(info);
+  }
+
+  /**
+   * Android TV app: hand the stream to the native ExoPlayer screen (hardware decoding of everything the TV
+   * supports, surround passthrough). It reports progress itself and calls back here when it closes.
+   */
+  function startNative(info) {
+    wrap.classList.remove('buffering');
+    setCenterMessage('Playing on this TV…');
+    window.__rflixNativeDone = (r) => {
+      window.__rflixNativeDone = null;
+      if (S.destroyed) return;
+      S.nativePos = r.positionSeconds || 0;
+      if (r.error) return onFailure(`native ${r.error}`);
+      if (r.nextId) return void location.replace(`#/watch/${r.nextId}`);
+      if (r.prevId) return void location.replace(`#/watch/${r.prevId}`);
+      exit();
+    };
+    const subPref = store.get('rflix.sub', null);
+    window.RflixNative.play(JSON.stringify({
+      ...info,
+      id,
+      nextId: info.next?.id || '', prevId: info.prev?.id || '',
+      audioLang: store.get('rflix.audio', '') || '',
+      subLang: subPref === 'off' ? 'off' : subPref || '',
+    }));
   }
 
   function attach(info, startAt) {
@@ -515,7 +542,7 @@ export async function mount(root, { id, goBack }) {
   async function onFailure(why) {
     if (S.destroyed || S.recovering) return;
     S.recovering = true;
-    const pos = video.currentTime || S.info?.startSeconds || 0;
+    const pos = S.nativePos ?? (video.currentTime || S.info?.startSeconds || 0);
     try {
       // Is the server itself down? Then skip the "transcode instead" step and go straight to the other copy.
       const serverDown = await get('/api/status')

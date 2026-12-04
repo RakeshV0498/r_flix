@@ -251,3 +251,16 @@ test('device profile: a basic device is conservative, a capable one gets MKV, HE
   assert.equal(rich.TranscodingProfiles[0].MaxAudioChannels, '6');
   assert.ok(rich.TranscodingProfiles[0].AudioCodec.includes('ac3'));
 });
+
+test('device profile: the Android TV app (native player) direct-plays wide containers, DTS and TrueHD when the TV reports them', () => {
+  const caps = parseCaps('native,hevc,hevc10,dts,truehd,ac3,eac3,surround');
+  assert.ok(caps.native && caps.dts && caps.truehd);
+  const p = deviceProfile(DEFAULTS.playback, caps);
+  const d = p.DirectPlayProfiles[0];
+  assert.ok(['mkv', 'mp4', 'ts', 'avi'].every((c) => d.Container.split(',').includes(c)));
+  assert.ok(['dts', 'truehd', 'eac3', 'hevc'].every((c) => (d.AudioCodec + ',' + d.VideoCodec).split(',').includes(c)));
+  assert.equal(p.TranscodingProfiles[0].MaxAudioChannels, '6');
+  // without dts/truehd support those are not promised
+  const lean = deviceProfile(DEFAULTS.playback, parseCaps('native')).DirectPlayProfiles[0];
+  assert.ok(!lean.AudioCodec.split(',').includes('dts'));
+});

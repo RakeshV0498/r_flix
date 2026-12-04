@@ -16,7 +16,7 @@ const TEXT_SUB_CODECS = new Set(['srt', 'subrip', 'ass', 'ssa', 'vtt', 'webvtt',
 const FINISHED = 0.9; // watched >= 90% counts as "played"
 
 /** What the player reports about the device it runs on (it probes the browser's decoders). All optional. */
-export const CAP_TOKENS = ['hevc', 'hevc10', 'av1', 'vp9', 'ac3', 'eac3', 'opus', 'flac', 'mkv', 'surround'];
+export const CAP_TOKENS = ['hevc', 'hevc10', 'av1', 'vp9', 'ac3', 'eac3', 'opus', 'flac', 'mkv', 'surround', 'native', 'dts', 'truehd'];
 
 /** Parse "hevc,ac3,mkv" from the query string; unknown words are ignored. */
 export function parseCaps(raw) {
@@ -36,6 +36,7 @@ export function deviceProfile(pb, caps = {}) {
   const videoCodecs = ['h264', ...(hevc ? ['hevc'] : []), ...(caps.av1 ? ['av1'] : []), ...(caps.vp9 ? ['vp9'] : [])];
   const h264Codecs = hevc ? 'h264,hevc' : 'h264';
   const audioDirect = [...new Set([...pb.directPlayAudio.split(','), ...(caps.ac3 ? ['ac3'] : []), ...(caps.eac3 ? ['eac3'] : []), ...(caps.opus ? ['opus'] : []), ...(caps.flac ? ['flac'] : [])])];
+  if (caps.native) return nativeProfile(pb, caps, bitrate);
   const audioHls = ['aac', 'mp3', ...(caps.ac3 ? ['ac3'] : []), ...(caps.eac3 ? ['eac3'] : [])];
   return {
     Name: 'r_flix web',
@@ -71,6 +72,41 @@ export function deviceProfile(pb, caps = {}) {
     ],
     // Text subtitles are fetched separately as WebVTT, so never burn them in.
     SubtitleProfiles: ['vtt', 'srt', 'subrip', 'ass', 'ssa'].map((Format) => ({ Format, Method: 'External' })),
+  };
+}
+
+/**
+ * The Android TV app plays with ExoPlayer, which handles far more than a browser: almost any container, and every
+ * codec the TV's hardware (or HDMI receiver) reports. Ask Jellyfin for the original file whenever possible.
+ */
+function nativeProfile(pb, caps, bitrate) {
+  const video = ['h264', ...(caps.hevc ? ['hevc'] : []), ...(caps.av1 ? ['av1'] : []), ...(caps.vp9 ? ['vp9'] : [])];
+  const audio = ['aac', 'mp3', 'ac3', 'eac3', 'opus', 'flac', 'vorbis', 'alac', 'pcm_s16le', 'pcm_s24le',
+    ...(caps.dts ? ['dts'] : []), ...(caps.truehd ? ['truehd'] : [])];
+  return {
+    Name: 'r_flix android tv',
+    MaxStreamingBitrate: bitrate,
+    MaxStaticBitrate: bitrate,
+    MusicStreamingTranscodingBitrate: 320000,
+    DirectPlayProfiles: [
+      { Container: 'mkv,mp4,m4v,mov,webm,ts,avi', Type: 'Video', VideoCodec: video.join(','), AudioCodec: [...new Set([...audio, ...pb.directPlayAudio.split(',')])].join(',') },
+    ],
+    TranscodingProfiles: [
+      {
+        Container: 'ts', Type: 'Video', Protocol: 'hls', Context: 'Streaming',
+        VideoCodec: caps.hevc ? 'h264,hevc' : 'h264',
+        AudioCodec: caps.eac3 ? 'eac3,ac3,aac' : caps.ac3 ? 'ac3,aac' : 'aac,mp3',
+        MaxAudioChannels: caps.surround ? '6' : '2',
+        MinSegments: '1', BreakOnNonKeyFrames: true,
+      },
+    ],
+    CodecProfiles: caps.hevc10 ? [] : [
+      { Type: 'Video', Codec: 'h264', Conditions: [{ Condition: 'LessThanEqual', Property: 'VideoBitDepth', Value: '8', IsRequired: false }] },
+    ],
+    // ExoPlayer shows embedded subtitles in a direct-played file itself; for conversions, text comes as separate WebVTT.
+    SubtitleProfiles: [
+      ...['vtt', 'srt', 'subrip', 'ass', 'ssa'].map((Format) => ({ Format, Method: 'External' })),
+    ],
   };
 }
 

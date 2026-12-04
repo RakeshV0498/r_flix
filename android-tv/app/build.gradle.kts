@@ -18,8 +18,8 @@ android {
         applicationId = "app.rflix.tv"
         minSdk = 24
         targetSdk = 34
-        versionCode = 2
-        versionName = "1.1"
+        versionCode = 3
+        versionName = "1.2"
         buildConfigField("String", "RFLIX_URL", "\"${rflixUrl.trim().trimEnd('/')}\"")
         buildConfigField("String", "RFLIX_LOCAL_URL", "\"${rflixLocalUrl.trim().trimEnd('/')}\"")
     }
@@ -53,4 +53,11 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+}
+
+dependencies {
+    // Native player: Android's own media stack (hardware decoders, AC-3/E-AC-3/DTS passthrough, MKV, PGS subtitles)
+    implementation("androidx.media3:media3-exoplayer:1.4.1")
+    implementation("androidx.media3:media3-exoplayer-hls:1.4.1")
+    implementation("androidx.media3:media3-ui:1.4.1")
 }
