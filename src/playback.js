@@ -147,6 +147,11 @@ export class Playback {
       // Jellyfin embeds its access token in this URL; strip it — the proxy adds auth itself.
       const u = new URL(ms.TranscodingUrl, 'http://x');
       for (const k of [...u.searchParams.keys()]) if (/^(api_key|apikey|x-emby-token)$/i.test(k)) u.searchParams.delete(k);
+      // Ask for 8-bit output. Anime and many releases are 10-bit; a transcode that keeps 10-bit H.264 ("High 10")
+      // is delivered fine but phones and most browsers cannot decode it (hls.js "mediaError"). Jellyfin copies this
+      // parameter into every playlist/segment URL, so it applies to the whole transcode. Skipped when HEVC is
+      // allowed, since devices that decode HEVC usually handle 10-bit too.
+      if (!this.cfg.playback.allowHevc) u.searchParams.set('MaxVideoBitDepth', '8');
       const basePath = new URL(srv.base).pathname.replace(/\/$/, '');
       const p = basePath && u.pathname.startsWith(basePath) ? u.pathname.slice(basePath.length) : u.pathname;
       url = `/proxy/${v.s}${p}${u.search}`;

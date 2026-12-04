@@ -91,3 +91,14 @@ test('the new setting is validated and shown on the Admin page API', async () =>
   assert.equal(ok.body.values.mediaTimeoutSeconds, 120);
   for (const bad of [5, 9999, 'long']) assert.equal((await s.admin.put('/api/admin/settings', { mediaTimeoutSeconds: bad })).status, 400, String(bad));
 });
+
+test('transcodes ask for 8-bit video (10-bit H.264 output cannot be decoded by phones), unless HEVC is allowed', async () => {
+  const rows = (await s.admin.get('/api/home')).body.rows;
+  const id = findCard(rows, 'Transcoded').id;
+  const bitDepth = async () => new URL((await s.admin.get(`/api/play/${id}`)).body.url, 'http://x').searchParams.get('MaxVideoBitDepth');
+  assert.equal(await bitDepth(), '8');
+  await s.admin.put('/api/admin/settings', { playback: { allowHevc: true } });
+  assert.equal(await bitDepth(), null);
+  await s.admin.put('/api/admin/settings', { playback: { allowHevc: false } });
+  assert.equal(await bitDepth(), '8');
+});

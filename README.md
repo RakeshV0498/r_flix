@@ -214,7 +214,7 @@ When a video won't play, r_flix now says why on the player, and writes the detai
 | "The server said: … is offline" | That Jellyfin server isn't reachable from the Pi. Check **Admin → Status**. |
 | "… is taking too long to respond" / "took too long to start the video" | The server is slow to start the stream (a transcode starting on a small machine, a cold or remote disk). Raise **Admin → Settings → Video start timeout**, or lower the maximum bitrate so Jellyfin has less to transcode. |
 | "The server answered with an error (500)" | Jellyfin couldn't read or transcode the file: check its own log and that the media drive/mount is available. |
-| "The server sent the video, but this browser could not play its format" | The file needs transcoding but direct play was chosen, or the browser can't decode it. Try **Always transcode** in Settings, or allow HEVC if your device supports it. |
+| "The server sent the video, but this browser could not play its format" | The browser couldn't decode what Jellyfin produced. r_flix already asks Jellyfin for 8-bit video when it transcodes (10-bit H.264, common with anime, can't be decoded by phones). The message ends with hls.js's technical reason and the codecs announced; the `[play]` log line shows the source and the transcode target. Try **Always transcode** in Settings, or allow HEVC if your device supports it. |
 
 ## Limitations
 
