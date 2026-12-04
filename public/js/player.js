@@ -156,8 +156,12 @@ export async function mount(root, { id, goBack }) {
 
   function toggleFullscreen() {
     if (document.fullscreenElement) document.exitFullscreen?.();
-    else wrap.requestFullscreen?.().catch(() => {});
+    else wrap.requestFullscreen?.().then(lockLandscape).catch(() => {});
   }
+
+  /** Phones: play sideways. Android Chrome allows the lock in full screen (or an installed app); iOS Safari has no lock. */
+  const lockLandscape = () => screen.orientation?.lock?.('landscape').catch(() => {});
+  const unlockOrientation = () => { try { screen.orientation?.unlock?.(); } catch { /* not supported */ } };
 
   /** Show subtitle track `i` (-1 = off) and remember the language for the next title. */
   function setSub(i, { quiet = false } = {}) {
@@ -749,7 +753,15 @@ export async function mount(root, { id, goBack }) {
   showControls();
   start();
   // Open full screen straight away where the browser allows it (a click just started this page).
-  if (!IN_APP && document.fullscreenEnabled && !document.fullscreenElement) wrap.requestFullscreen?.().catch(() => {});
+  if (!IN_APP) {
+    lockLandscape(); // works straight away in an installed app
+    if (document.fullscreenEnabled && !document.fullscreenElement) wrap.requestFullscreen?.().then(lockLandscape).catch(() => {});
+    // Still upright (iPhone, or the browser refused): say so once instead of leaving a tiny picture.
+    setTimeout(() => {
+      if (!S.destroyed && matchMedia('(orientation: portrait) and (max-width: 700px)').matches) toast('Rotate your phone for a bigger picture');
+    }, 1200);
+  }
+  on(document, 'fullscreenchange', () => { if (document.fullscreenElement) lockLandscape(); else unlockOrientation(); });
 
   return () => {
     S.destroyed = true;
@@ -762,6 +774,7 @@ export async function mount(root, { id, goBack }) {
     teardownMedia();
     S.wakeLock?.release().catch(() => {});
     if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+    unlockOrientation();
     if ('mediaSession' in navigator) navigator.mediaSession.metadata = null;
     document.body.classList.remove('in-player');
   };
