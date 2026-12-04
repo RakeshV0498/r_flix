@@ -206,3 +206,30 @@ test('regression: the transcode URL Jellyfin 12.4.0 really hands out (dashed ite
   const id = '00f04658-d11b-e242-8450-ae23f5c57e81';
   for (const p of [`/videos/${id}/master.m3u8`, `/videos/${id}/main.m3u8`, `/videos/${id}/hls1/main/0.ts`]) assert.ok(isAllowedMediaPath(p), p);
 });
+
+import { languageOf, categoryOf } from '../src/classify.js';
+
+test('language: tag or folder beats audio, audio beats script, script beats country', () => {
+  assert.equal(languageOf({ tags: ['Malayalam'], audioLangs: ['eng'] }), 'Malayalam');
+  assert.equal(languageOf({ tags: ['lang:ta'] }), 'Tamil');
+  assert.equal(languageOf({ path: '/media/Hindi Movies/Film (2020)/film.mkv', audioLangs: ['eng'] }), 'Hindi');
+  assert.equal(languageOf({ audioLangs: ['mal', 'eng'] }), 'Malayalam');
+  assert.equal(languageOf({ audioLangs: ['und'], origTitle: 'കരുപ്പ്' }), 'Malayalam');
+  assert.equal(languageOf({ origTitle: '鬼滅の刃' }), 'Japanese'); // kana makes it Japanese
+  assert.equal(languageOf({ origTitle: '你好世界' }), 'Chinese');
+  assert.equal(languageOf({ origTitle: 'きめつのやいば' }), 'Japanese');
+  assert.equal(languageOf({ countries: ['South Korea'] }), 'Korean');
+  assert.equal(languageOf({ countries: ['India'] }), 'Other');
+  assert.equal(languageOf({}), 'Other');
+  assert.equal(languageOf({ path: '/media/Tamilnadu stuff/x.mkv' }), 'Other'); // "Tamil" inside another word is not a match
+});
+
+test('category: anime and cartoons are split out of movies and shows', () => {
+  assert.equal(categoryOf({ type: 'Movie', genres: ['Drama'] }), 'movies');
+  assert.equal(categoryOf({ type: 'Series', genres: ['Drama'] }), 'shows');
+  assert.equal(categoryOf({ type: 'Series', genres: ['Animation'], audioLangs: ['jpn'] }), 'anime');
+  assert.equal(categoryOf({ type: 'Series', genres: ['Animation', 'Family'], audioLangs: ['eng'] }), 'cartoons');
+  assert.equal(categoryOf({ type: 'Movie', genres: ['Anime'] }), 'anime');
+  assert.equal(categoryOf({ type: 'Movie', genres: [], tags: ['cartoon'] }), 'cartoons');
+  assert.equal(categoryOf({ type: 'Movie', genres: [], path: '/media/Anime/Film/f.mkv' }), 'anime');
+});

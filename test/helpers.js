@@ -50,8 +50,8 @@ export function makeClient(base) {
   return client;
 }
 
-export const A_TITLES = [T('Movie', 'Shared Film', 1), T('Movie', 'Only On A', 2), T('Series', 'Shared Show', 10), T('Movie', 'Transcoded', 3, { transcode: true })];
-export const B_TITLES = [T('Movie', 'Shared Film', 1), T('Movie', 'Only On B', 4), T('Series', 'Shared Show', 10)];
+export const A_TITLES = [T('Movie', 'Shared Film', 1), T('Movie', 'Only On A', 2, { lang: 'mal' }), T('Series', 'Shared Show', 10, { lang: 'tam' }), T('Movie', 'Transcoded', 3, { transcode: true, genres: ['Animation'], lang: 'jpn' })];
+export const B_TITLES = [T('Movie', 'Shared Film', 1), T('Movie', 'Only On B', 4), T('Series', 'Shared Show', 10, { lang: 'tam' })];
 
 /**
  * Start mocks A (API key) and B (username/password login, legacy routes) and an app that imports

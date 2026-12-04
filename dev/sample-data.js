@@ -20,16 +20,21 @@ const movies = [
   ['Velvet Harbor', 2016, 1012, [G.drama, G.comedy]],
   ['Rust & Rain', 2021, 1013, [G.action]],
   ['Small Gods of Tuesday', 2019, 1014, [G.comedy]],
+  ['Spirit Blade', 2023, 1101, [G.anim, G.action], { lang: 'jpn' }],
+  ['Moonlit Ronin', 2022, 1102, [G.anim, G.drama], { lang: 'jpn' }],
 ];
 const shows = [
   ['Paper Lanterns', 2022, 2001, [G.drama, G.thriller]],
   ['Station Eleven Thirty', 2021, 2002, [G.scifi, G.drama]],
   ['The Night Ledger', 2023, 2003, [G.thriller]],
   ['Breakfast Club of Ghosts', 2020, 2004, [G.comedy]],
+  ['Crimson Dojo', 2021, 2101, [G.anim, G.action], { lang: 'jpn' }],
+  ['Captain Pickle', 2020, 2102, [G.anim, G.comedy], { lang: 'eng' }],
 ];
 
+const LANGS = ['mal', 'hin', 'eng', 'tam'];
 const mk = (type) => ([name, year, tmdb, genres, extra = {}], i) => ({
-  type, name, year, tmdb, genres, imdb: `tt${String(tmdb).padStart(7, '0')}`, added: i * 3 + 1, ...extra,
+  type, name, year, tmdb, genres, lang: LANGS[i % LANGS.length], imdb: `tt${String(tmdb).padStart(7, '0')}`, added: i * 3 + 1, ...extra,
   overview: `${name} is a made-up ${type === 'Movie' ? 'film' : 'series'} used to demo r_flix. Its artwork is generated, and the clip you'll see playing is a test pattern.`,
 });
 

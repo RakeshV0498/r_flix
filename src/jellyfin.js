@@ -309,7 +309,7 @@ export class JellyfinServer extends EventEmitter {
         userId: await this.userId(),
         Recursive: true,
         IncludeItemTypes: 'Movie,Series',
-        Fields: 'ProviderIds,Overview,Genres,DateCreated',
+        Fields: 'ProviderIds,Overview,Genres,DateCreated,OriginalTitle,Tags,ProductionLocations,Path,MediaStreams',
         SortBy: 'DateCreated',
         SortOrder: 'Descending',
         StartIndex: startIndex,
@@ -348,6 +348,14 @@ export class JellyfinServer extends EventEmitter {
       query: { userId: userId || (await this.userId()), Ids: id, Fields: 'Overview,People,Genres,Studios,Taglines,ProviderIds' },
     });
     return r?.Items?.[0] || null;
+  }
+
+  /** Audio languages of a series' first episode (a series itself carries no stream info). */
+  async firstEpisodeAudio(seriesId) {
+    const r = await this.json(`/Shows/${seriesId}/Episodes`, {
+      query: { userId: await this.userId(), Fields: 'MediaStreams', Limit: 1, isMissing: false },
+    });
+    return (r?.Items?.[0]?.MediaStreams || []).filter((s) => s.Type === 'Audio' && s.Language).map((s) => s.Language);
   }
 
   /** Every episode of a series (all seasons). */

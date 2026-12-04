@@ -15,6 +15,7 @@
  * is on a reachable server, in priority order, is the one used for metadata, artwork and playback.
  */
 import { encodeUid, decodeUid, cleanId } from './ids.js';
+import { languageOf, categoryOf, CATEGORIES } from './classify.js';
 
 const TICKS_PER_MIN = 600_000_000;
 const PAGE = 200; // small pages keep peak memory low on a 1 GB Pi
@@ -44,6 +45,12 @@ export function slim(it, s, { fullOverview = false } = {}) {
     hasPoster: !!it.ImageTags?.Primary,
     hasBackdrop: (it.BackdropImageTags?.length || 0) > 0,
     hasLogo: !!it.ImageTags?.Logo,
+    // for language / category (see classify.js)
+    origTitle: it.OriginalTitle || '',
+    tags: it.Tags || [],
+    countries: it.ProductionLocations || [],
+    path: (it.Path || '').slice(0, 240),
+    audioLangs: [...new Set((it.MediaStreams || []).filter((x) => x.Type === 'Audio' && x.Language).map((x) => x.Language))],
     // episodes only
     seriesId: it.SeriesId ? cleanId(it.SeriesId) : null,
     seriesName: it.SeriesName || null,
@@ -159,6 +166,7 @@ export class Catalogue {
     this.byUid = new Map();
     this.byServerId = new Map(); // "slot:jellyfinId" -> group
     this.epCache = new Map(); // "seriesUid|userId" -> { at, data }
+    this.audioCache = new Map(); // "slot:seriesId" -> audio languages found from its first episode
     this.timer = null;
     this.queue = Promise.resolve(); // library loads run one at a time to keep memory low
 
@@ -222,7 +230,11 @@ export class Catalogue {
         const items = [];
         for (let start = 0; ; start += PAGE) {
           const page = await srv.libraryPage(start, PAGE);
-          for (const it of page?.Items || []) items.push(slim(it, slot));
+          for (const it of page?.Items || []) {
+            const m = slim(it, slot);
+            if (!m.audioLangs.length && this.audioCache.has(`${slot}:${m.id}`)) m.audioLangs = this.audioCache.get(`${slot}:${m.id}`);
+            items.push(m);
+          }
           if (!page?.Items?.length || start + PAGE >= (page.TotalRecordCount ?? 0)) break;
         }
         if (this.reg.get(slot) !== srv) {
@@ -231,6 +243,7 @@ export class Catalogue {
         }
         this.libs.set(slot, { items, fetchedAt: Date.now() });
         this.rebuild();
+        this.fillSeriesLanguages(slot, srv, items); // background; never blocks the library
       } catch (err) {
         console.warn(`[catalogue] ${srv?.name ?? `slot ${slot}`}: library fetch failed: ${err.message}` + (this.libs.has(slot) ? ' (using cached copy)' : ''));
       } finally {
@@ -240,6 +253,26 @@ export class Catalogue {
     }));
     this.loading.set(slot, p);
     return p;
+  }
+
+  /**
+   * A series has no audio info of its own. For those whose language the tags/folders/title do not reveal,
+   * look at the first episode's audio track (one small request each, a few at a time, remembered afterwards).
+   */
+  async fillSeriesLanguages(slot, srv, items) {
+    const todo = items.filter((m) => m.type === 'Series' && !m.audioLangs.length && languageOf(m) === 'Other' && !this.audioCache.has(`${slot}:${m.id}`));
+    let next = 0;
+    const worker = async () => {
+      while (next < todo.length && this.reg.get(slot) === srv && srv.online !== false) {
+        const m = todo[next++];
+        try {
+          const langs = await srv.firstEpisodeAudio(m.id);
+          this.audioCache.set(`${slot}:${m.id}`, langs);
+          m.audioLangs = langs;
+        } catch { /* try again on the next refresh */ }
+      }
+    };
+    await Promise.allSettled([worker(), worker(), worker()]);
   }
 
   dropServer(slot) {
@@ -342,6 +375,8 @@ export class Catalogue {
       progress: !state.played && state.pos > 0 && m.runtimeTicks ? clamp((state.pos / m.runtimeTicks) * 100, 0, 100) : null,
       played: state.played,
       unplayed: state.unplayed,
+      category: categoryOf(m),
+      language: languageOf(m),
       poster: m.hasPoster,
       backdrop: m.hasBackdrop,
       logo: m.hasLogo,
@@ -363,21 +398,27 @@ export class Catalogue {
     await this.ensureLoaded();
     const byAdded = [...this.groups].sort((a, b) => maxAdded(b) - maxAdded(a));
     const byRating = (arr) => [...arr].sort((a, b) => (this.pick(b).item.rating || 0) - (this.pick(a).item.rating || 0));
-    const movies = this.groups.filter((g) => g.type === 'Movie');
-    const shows = this.groups.filter((g) => g.type === 'Series');
+    const kind = (g) => categoryOf(this.pick(g).item);
+    const lang = (g) => languageOf(this.pick(g).item);
 
     const defs = []; // [id, title, kind, groups, extra]
     defs.push(['recent', 'Recently Added', 'poster', byAdded.slice(0, 30), {}]);
-    defs.push(['movies', 'Movies', 'poster', byRating(movies).slice(0, 30), { more: '#/movies' }]);
-    defs.push(['shows', 'TV Shows', 'poster', byRating(shows).slice(0, 30), { more: '#/shows' }]);
-    // A few genre rows, biggest genres first.
+    // One row per category, best rated first.
+    for (const c of CATEGORIES) {
+      defs.push([c.id, c.label, 'poster', byRating(this.groups.filter((g) => kind(g) === c.id)).slice(0, 30), { more: `#/${c.id}` }]);
+    }
+    // Then by language: "Malayalam Movies", "Hindi TV Shows" ... for the biggest languages.
     const counts = new Map();
-    for (const g of this.groups) for (const genre of this.pick(g).item.genres) counts.set(genre, (counts.get(genre) || 0) + 1);
-    [...counts.entries()]
-      .filter(([, n]) => n >= 6)
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, 3)
-      .forEach(([genre]) => defs.push([`genre-${genre}`, genre, 'poster', byAdded.filter((g) => this.pick(g).item.genres.includes(genre)).slice(0, 30), {}]));
+    for (const g of this.groups) {
+      const l = lang(g);
+      if (l !== 'Other' && ['movies', 'shows'].includes(kind(g))) counts.set(l, (counts.get(l) || 0) + 1);
+    }
+    for (const [l] of [...counts.entries()].sort((x, y) => y[1] - x[1]).slice(0, 5)) {
+      for (const c of CATEGORIES.slice(0, 2)) {
+        const list = byAdded.filter((g) => lang(g) === l && kind(g) === c.id);
+        if (list.length >= 3) defs.push([`lang-${l}-${c.id}`, `${l} ${c.label}`, 'poster', list.slice(0, 30), { more: `#/${c.id}?lang=${encodeURIComponent(l)}` }]);
+      }
+    }
 
     const featuredGroup = this.featuredGroup(byAdded);
     const carouselGroups = this.carouselGroups(byAdded);
@@ -485,12 +526,16 @@ export class Catalogue {
       .map((x) => this.card(x.group, mergeUd(x.uds)));
   }
 
-  /** Browse grid with filter/sort/paging. */
-  async browse(user, { type, genre, sort = 'added', offset = 0, limit = 60 }) {
-    let list = this.groups.filter((g) => !type || g.type === type);
-    const genres = [...new Set(list.flatMap((g) => this.pick(g).item.genres))].sort();
-    if (genre) list = list.filter((g) => this.pick(g).item.genres.includes(genre));
+  /** Browse grid with filter/sort/paging. `category`: movies | shows | cartoons | anime; `lang`: a language name. */
+  async browse(user, { type, category, lang, genre, sort = 'added', offset = 0, limit = 60 }) {
     const m = (g) => this.pick(g).item;
+    let list = this.groups.filter((g) => (!type || g.type === type) && (!category || categoryOf(m(g)) === category));
+    const genres = [...new Set(list.flatMap((g) => m(g).genres))].sort();
+    const langCounts = new Map();
+    for (const g of list) langCounts.set(languageOf(m(g)), (langCounts.get(languageOf(m(g))) || 0) + 1);
+    const languages = [...langCounts.entries()].sort((a, b) => (a[0] === 'Other') - (b[0] === 'Other') || b[1] - a[1]).map(([name, count]) => ({ name, count }));
+    if (lang) list = list.filter((g) => languageOf(m(g)) === lang);
+    if (genre) list = list.filter((g) => m(g).genres.includes(genre));
     const sorters = {
       added: (a, b) => maxAdded(b) - maxAdded(a),
       name: (a, b) => m(a).sortName.localeCompare(m(b).sortName),
@@ -498,7 +543,7 @@ export class Catalogue {
       rating: (a, b) => (m(b).rating || 0) - (m(a).rating || 0),
     };
     list = [...list].sort(sorters[sort] || sorters.added);
-    return { total: list.length, genres, items: await this.cards(user, list.slice(offset, offset + limit)) };
+    return { total: list.length, genres, languages, items: await this.cards(user, list.slice(offset, offset + limit)) };
   }
 
   /** Search the merged catalogue (titles, then genres). Runs locally, so it works with a server offline. */

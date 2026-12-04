@@ -6,19 +6,29 @@ import { grid, skeletonGrid } from './cards.js';
 const SORTS = [['added', 'Recently added'], ['name', 'A–Z'], ['year', 'Year'], ['rating', 'Rating']];
 const PAGE = 60;
 
-export async function mount(root, { type }) {
-  const state = { genre: '', sort: 'added', offset: 0, total: 0, busy: false };
+const TITLES = { movies: 'Movies', shows: 'TV Shows', cartoons: 'Cartoons', anime: 'Anime' };
+
+export async function mount(root, { category, lang = '' }) {
+  const state = { genre: '', lang, sort: 'added', offset: 0, total: 0, busy: false };
   let alive = true;
-  const heading = h('h1', null, type === 'Movie' ? 'Movies' : 'TV Shows');
+  const heading = h('h1', null, TITLES[category] || 'Library');
+  const langPills = h('div', { class: 'pills', role: 'group', 'aria-label': 'Language' });
   const sortPills = h('div', { class: 'pills', role: 'group', 'aria-label': 'Sort' });
   const genrePills = h('div', { class: 'pills', role: 'group', 'aria-label': 'Genre' });
   const results = h('div', null, skeletonGrid());
   const more = h('button', { class: 'btn', hidden: true, onclick: () => loadPage() }, 'Load more');
-  root.replaceChildren(h('div', { class: 'page' }, heading, sortPills, genrePills, results, h('div', null, more)));
+  root.replaceChildren(h('div', { class: 'page' }, heading, langPills, sortPills, genrePills, results, h('div', null, more)));
 
   const pill = (label, pressed, onclick) => h('button', { class: 'pill-btn', 'aria-pressed': String(pressed), onclick }, label);
 
+  let languages = [];
   function drawPills(genres) {
+    // Language first: it is how most people choose what to watch. Hidden when everything is in one language.
+    langPills.hidden = languages.length < 2;
+    langPills.replaceChildren(
+      pill('All languages', !state.lang, () => { state.lang = ''; reset(); }),
+      ...languages.map((l) => pill(`${l.name} · ${l.count}`, state.lang === l.name, () => { state.lang = l.name; reset(); })),
+    );
     sortPills.replaceChildren(...SORTS.map(([k, label]) => pill(label, state.sort === k, () => { state.sort = k; reset(); })));
     genrePills.replaceChildren(
       pill('All genres', !state.genre, () => { state.genre = ''; reset(); }),
@@ -39,11 +49,12 @@ export async function mount(root, { type }) {
     state.busy = true;
     more.hidden = true;
     try {
-      const q = new URLSearchParams({ type, sort: state.sort, offset: state.offset, limit: PAGE });
+      const q = new URLSearchParams({ category, sort: state.sort, offset: state.offset, limit: PAGE });
+      if (state.lang) q.set('lang', state.lang);
       if (state.genre) q.set('genre', state.genre);
       const d = await get(`/api/browse?${q}`);
       if (!alive) return;
-      if (!genres.length) { genres = d.genres; drawPills(genres); }
+      if (!genres.length) { genres = d.genres; languages = d.languages || []; drawPills(genres); }
       state.total = d.total;
       if (state.offset === 0) results.replaceChildren(); // first page: clear the loading skeleton
       if (state.offset === 0 && !d.items.length) results.append(h('p', { class: 'empty' }, 'Nothing here.'));

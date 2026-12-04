@@ -280,6 +280,8 @@ export function createApp({ dataDir, trustProxy = false, legacy = { servers: [],
     res.json(
       await catalogue.browse(req.user, {
         type: { Movie: 'Movie', Series: 'Series' }[req.query.type],
+        category: ['movies', 'shows', 'cartoons', 'anime'].includes(req.query.category) ? req.query.category : undefined,
+        lang: req.query.lang ? String(req.query.lang).slice(0, 40) : undefined,
         genre: req.query.genre ? String(req.query.genre) : undefined,
         sort: String(req.query.sort || 'added'),
         offset: Math.max(0, Number(req.query.offset) || 0),

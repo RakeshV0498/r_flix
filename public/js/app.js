@@ -28,8 +28,7 @@ const state = { user: null, wired: false };
 
 const ROUTES = [
   [/^#\/?$/, 'home', () => import('./home.js'), () => ({})],
-  [/^#\/movies$/, 'movies', () => import('./browse.js'), () => ({ type: 'Movie' })],
-  [/^#\/shows$/, 'shows', () => import('./browse.js'), () => ({ type: 'Series' })],
+  ...['movies', 'shows', 'cartoons', 'anime'].map((c) => [new RegExp(`^#/${c}$`), c, () => import('./browse.js'), (m, q) => ({ category: c, lang: q?.get('lang') || '' })]),
   [/^#\/mylist$/, 'mylist', () => import('./mylist.js'), () => ({})],
   [/^#\/search(?:\/(.*))?$/, 'search', () => import('./search.js'), (m) => ({ q: decodeURIComponent(m[1] || '') })],
   [/^#\/title\/([0-9a-f-]+)$/, 'title', () => import('./detail.js'), (m, q) => ({ id: m[1], query: q })],

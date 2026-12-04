@@ -118,6 +118,21 @@ If the database has **no servers yet**, `config/config.json` (and `JELLYFIN_<n>_
 - **Library visibility is shared.** Everyone sees the same titles (the catalogue is built from each server's default user). Per-person mapping separates *watch history*, not parental controls or library access: Jellyfin's per-user restrictions are not enforced inside r_flix.
 - `/proxy` only forwards an allow-list of media paths and drops any credentials in the query string, so it can't be used to reach the rest of the Jellyfin API.
 
+## How the library is organised (categories and languages)
+
+Home shows rows for **Movies, TV Shows, Cartoons and Anime**, then rows per language (for example *Malayalam Movies*, *Hindi TV Shows*). The top bar has a tab for each category, and every category page has **language** (with counts), sort and genre filters.
+
+r_flix works this out from what Jellyfin already knows, so nothing needs configuring. To correct a title, set a **tag** on it in Jellyfin.
+
+| What | Decided by (first match wins) |
+|---|---|
+| **Anime** | genre or tag `Anime`, a folder called `anime`, or any *Animation* title in Japanese |
+| **Cartoons** | other *Animation* titles, tag `cartoon`, or a folder called `cartoons` |
+| **Movies / TV Shows** | everything else, by type |
+| **Language** | 1. a tag (`Malayalam`, or `lang:ml`) or a folder/library name containing the language. 2. the file's audio language. 3. the letters of the original title (Malayalam, Tamil, Hindi, Japanese, Korean …). 4. the production country, where it implies one language. Otherwise *Other* |
+
+Series carry no audio information in Jellyfin, so r_flix reads the first episode's audio track in the background after the library loads; a series may sit under *Other* for a minute, then move to its language. If a language is wrong or missing, add a tag such as `Tamil` to that title in Jellyfin (or keep each language in its own folder, e.g. `/media/Tamil/Movies`).
+
 ## Share with friends and family (Tailscale) and install as an app
 
 [Tailscale](https://tailscale.com) is a free private network. With the included add-on, r_flix gets an **HTTPS address that only you and the people you invite can reach**. Nothing is opened on your router and r_flix is never on the public internet. HTTPS also unlocks **Install app** in browsers.

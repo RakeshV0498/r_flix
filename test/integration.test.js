@@ -117,6 +117,22 @@ test('home carousel: newest titles, drawn from both servers, each with artwork',
   assert.ok(servers.size >= 2, `expected both servers, got ${[...servers]}`);
 });
 
+test('browse splits the library by category and language, series language from their episodes', async () => {
+  const anime = (await admin.get('/api/browse?category=anime')).body;
+  assert.deepEqual(anime.items.map((i) => i.title), ['Transcoded']); // Animation + Japanese audio
+  const movies = (await admin.get('/api/browse?category=movies')).body;
+  assert.ok(movies.items.every((i) => i.category === 'movies'));
+  assert.ok(!movies.items.some((i) => i.title === 'Transcoded'));
+  assert.deepEqual(movies.languages.find((l) => l.name === 'Malayalam'), { name: 'Malayalam', count: 1 });
+  const mal = (await admin.get('/api/browse?category=movies&lang=Malayalam')).body;
+  assert.deepEqual(mal.items.map((i) => i.title), ['Only On A']);
+  // a series has no audio info itself: its language is read from its first episode, in the background
+  await waitFor(async () => (await admin.get('/api/browse?category=shows')).body.languages.some((l) => l.name === 'Tamil'));
+  assert.equal((await admin.get('/api/browse?category=shows&lang=Tamil')).body.items[0].language, 'Tamil');
+  const rows = (await home()).rows;
+  assert.ok(['movies', 'shows'].every((id) => rows.some((r) => r.id === id)));
+});
+
 test('resume merges across servers; progress is written to every reachable copy', async () => {
   const film = findCard((await home()).rows, 'Shared Film');
   const p = (await admin.get(`/api/play/${film.id}`)).body;

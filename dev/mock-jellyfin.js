@@ -76,6 +76,9 @@ export function createMockJellyfin(o) {
       DateCreated: new Date(Date.now() - (t.added ?? n) * 86_400_000).toISOString(),
       ProviderIds: { ...(t.tmdb && { Tmdb: String(t.tmdb) }), ...(t.imdb && { Imdb: t.imdb }) },
       ImageTags: { Primary: 'p' }, BackdropImageTags: ['b'], transcode: !!t.transcode,
+      // language / category hints, like real Jellyfin: movies list their streams, series do not (their episodes do)
+      OriginalTitle: t.orig || t.name, Tags: t.tags || [], Path: t.path || `/media/${t.name}`, ProductionLocations: t.countries || [],
+      ...(t.lang && t.type === 'Movie' ? { MediaStreams: [{ Type: 'Video', Codec: 'h264' }, { Type: 'Audio', Codec: 'aac', Language: t.lang }] } : {}),
     });
     if (t.type === 'Series') {
       for (let s = 1; s <= (t.seasons || 2); s++) {
@@ -85,6 +88,7 @@ export function createMockJellyfin(o) {
             Id: eid, Type: 'Episode', Name: `Episode ${e}`, SeriesId: id, SeriesName: t.name, ParentIndexNumber: s, IndexNumber: e,
             Overview: `Season ${s}, episode ${e} of ${t.name}.`, RunTimeTicks: RUNTIME, DateCreated: new Date().toISOString(), ProviderIds: {}, ImageTags: { Primary: 'p' },
             transcode: !!t.transcode,
+            ...(t.lang ? { MediaStreams: [{ Type: 'Audio', Codec: 'aac', Language: t.lang }] } : {}),
           });
         }
       }
