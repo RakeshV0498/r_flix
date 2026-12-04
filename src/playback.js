@@ -161,9 +161,21 @@ export class Playback {
     const vs = (ms.MediaStreams || []).find((x) => x.Type === 'Video');
     const au = (ms.MediaStreams || []).find((x) => x.Type === 'Audio' && x.IsDefault) || (ms.MediaStreams || []).find((x) => x.Type === 'Audio');
     const reasons = /[?&]TranscodeReasons=([^&]*)/i.exec(ms.TranscodingUrl || '')?.[1];
+    // What Jellyfin was told to PRODUCE (target codecs, profile, level, bit depth, segment type). The token
+    // in the URL is never logged: only a fixed list of harmless parameter names.
+    let target = '';
+    try {
+      const q = new URL(ms.TranscodingUrl || '', 'http://x').searchParams;
+      target = [...q.entries()]
+        .filter(([k]) => /^(VideoCodec|AudioCodec|SegmentContainer|VideoBitrate|MaxFramerate|TranscodingMaxAudioChannels)$|profile|level|bitdepth/i.test(k))
+        .map(([k, v]) => `${k}=${v}`)
+        .join(' ');
+    } catch {
+      /* no transcode URL (direct play) */
+    }
     console.log(
       `[play] ${srv.name}: ${playMethod} via ${mode} container=${ms.Container} video=${vs?.Codec ?? '?'}${vs?.Profile ? ` ${vs.Profile}` : ''}${vs?.BitDepth ? ` ${vs.BitDepth}bit` : ''}` +
-        ` audio=${au?.Codec ?? '?'}${au?.Channels ? ` ${au.Channels}ch` : ''}${reasons ? ` transcode-reasons=${decodeURIComponent(reasons)}` : ''}`,
+        ` audio=${au?.Codec ?? '?'}${au?.Channels ? ` ${au.Channels}ch` : ''}${reasons ? ` transcode-reasons=${decodeURIComponent(reasons)}` : ''}${target ? ` target[${target}]` : ''}`,
     );
 
     const runtimeTicks = ms.RunTimeTicks || meta?.RunTimeTicks || 0;

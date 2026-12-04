@@ -180,10 +180,28 @@ export async function mount(root, { id, goBack }) {
         });
         S.hls = hls;
         let mediaRecoveries = 0;
+        const recent = []; // the last few hls.js errors (fatal or not), for the error message
         hls.on(Hls.Events.ERROR, (_, data) => {
+          recent.push(`${data.details}${data.reason ? ` "${String(data.reason).slice(0, 60)}"` : ''}`);
+          if (recent.length > 3) recent.shift();
           if (!data.fatal) return;
-          if (data.type === Hls.ErrorTypes.MEDIA_ERROR && mediaRecoveries++ < 2) hls.recoverMediaError();
-          else onFailure(`hls ${data.type}`);
+          if (data.type === Hls.ErrorTypes.MEDIA_ERROR && mediaRecoveries++ < 2) return hls.recoverMediaError();
+          // Last resort for decoding problems: let the browser's own HLS player (built into Android Chrome
+          // and Safari) have a go, since it may accept a stream that the script-based player cannot.
+          if (data.type === Hls.ErrorTypes.MEDIA_ERROR && !S.triedNative && video.canPlayType('application/vnd.apple.mpegurl')) {
+            S.triedNative = true;
+            hls.destroy();
+            S.hls = null;
+            video.src = info.url;
+            seekOnReady();
+            toast('Trying the browser\'s own video player…');
+            video.play().catch(() => {});
+            return;
+          }
+          // What the playlist promised and what went wrong: this is what to report if playback fails.
+          const lvl = hls.levels?.[0];
+          const codecs = lvl?.attrs?.CODECS || [lvl?.videoCodec, lvl?.audioCodec].filter(Boolean).join(',');
+          onFailure(`hls ${data.type}: ${recent.join('; ')}${codecs ? `; codecs ${codecs}` : ''}`);
         });
         hls.loadSource(info.url);
         hls.attachMedia(video);
