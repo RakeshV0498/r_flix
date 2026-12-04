@@ -18,6 +18,7 @@ import { loadKey } from './crypto.js';
 import { Settings, SCHEMA } from './settings.js';
 import { ServerRegistry } from './servers.js';
 import { Users, LoginLimiter } from './auth.js';
+import { MyList } from './mylist.js';
 import { Catalogue } from './catalogue.js';
 import { UpstreamError } from './jellyfin.js';
 import { Playback } from './playback.js';
@@ -71,6 +72,7 @@ export function createApp({ dataDir, trustProxy = false, legacy = { servers: [],
   const reg = new ServerRegistry({ db, key, settings });
   const users = new Users(db);
   const catalogue = new Catalogue(reg, settings);
+  const myList = new MyList(db);
   const playback = new Playback(reg, catalogue, settings);
   const limiter = new LoginLimiter();
 
@@ -223,7 +225,55 @@ export function createApp({ dataDir, trustProxy = false, legacy = { servers: [],
     });
   });
 
-  api.get('/home', wrap(async (req, res) => res.json(await catalogue.home(req.user))));
+  // ---- My List. Stored under the title's current group uid, so it survives a copy appearing on / vanishing from a server.
+  /** The titles on this user's list that still exist in the catalogue, newest first. */
+  const listedGroups = (userId) => {
+    const seen = new Set();
+    const out = [];
+    for (const uid of myList.uids(userId)) {
+      const g = catalogue.groupFor(uid);
+      if (g && !seen.has(g.uid)) { seen.add(g.uid); out.push(g); }
+    }
+    return out;
+  };
+
+  api.get('/home', wrap(async (req, res) => {
+    const data = await catalogue.home(req.user);
+    const mine = listedGroups(req.user.id).slice(0, 30);
+    if (mine.length) {
+      const items = await catalogue.cards(req.user, mine);
+      const at = data.rows.findIndex((r) => r.id === 'continue') + 1; // right after Continue Watching
+      data.rows.splice(at, 0, { id: 'mylist', title: 'My List', kind: 'poster', items, more: '#/mylist' });
+    }
+    res.json(data);
+  }));
+
+  api.get('/mylist', wrap(async (req, res) => {
+    await catalogue.ensureLoaded();
+    res.json({ items: await catalogue.cards(req.user, listedGroups(req.user.id)) });
+  }));
+
+  api.get('/mylist/ids', wrap(async (req, res) => {
+    await catalogue.ensureLoaded();
+    res.json({ ids: listedGroups(req.user.id).map((g) => g.uid) });
+  }));
+
+  api.put('/mylist/:uid', wrap(async (req, res) => {
+    if (!decodeUid(req.params.uid)) throw new HttpError(400, 'Bad item id');
+    await catalogue.ensureLoaded();
+    const g = catalogue.groupFor(req.params.uid);
+    if (!g || (g.type !== 'Movie' && g.type !== 'Series')) throw new HttpError(404, 'Title not found');
+    if (!myList.add(req.user.id, g.uid)) throw new HttpError(400, 'My List is full (500 titles)');
+    res.json({ inList: true });
+  }));
+
+  api.delete('/mylist/:uid', wrap(async (req, res) => {
+    if (!decodeUid(req.params.uid)) throw new HttpError(400, 'Bad item id');
+    await catalogue.ensureLoaded();
+    const g = catalogue.groupFor(req.params.uid);
+    for (const uid of new Set([req.params.uid, g?.uid])) if (uid) myList.remove(req.user.id, uid);
+    res.json({ inList: false });
+  }));
 
   api.get('/browse', wrap(async (req, res) => {
     await catalogue.ensureLoaded();
@@ -248,7 +298,7 @@ export function createApp({ dataDir, trustProxy = false, legacy = { servers: [],
     await catalogue.ensureLoaded();
     const d = await catalogue.details(req.params.uid, req.user);
     if (!d) throw new HttpError(404, 'Title not found');
-    res.json(d);
+    res.json({ ...d, inList: listedGroups(req.user.id).some((g) => g.uid === d.id) });
   }));
 
   api.get('/items/:uid/episodes', wrap(async (req, res) => {

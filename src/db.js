@@ -9,6 +9,7 @@
  *   users         r_flix accounts (scrypt password hashes, role admin|user)
  *   user_servers  which Jellyfin user each r_flix user maps to, per server slot
  *   sessions      login sessions (only a hash of the cookie token is stored)
+ *   my_list       per-user saved titles
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -52,6 +53,14 @@ const MIGRATIONS = [
     user_agent TEXT
   );
   CREATE INDEX sessions_user ON sessions(user_id);
+  `,
+  /* v2: each person's "My List" (uid = the catalogue title's id) */ `
+  CREATE TABLE my_list (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    uid TEXT NOT NULL,
+    added_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, uid)
+  );
   `,
 ];
 

@@ -72,6 +72,24 @@ test('audio tracks are listed, and picking one switches to a remux with that tra
   assert.equal((await admin.get(`/api/play/${id}?audio=abc`)).body.mode, 'direct'); // junk is ignored
 });
 
+test('My List: add, list, home row, details flag, remove, per person', async () => {
+  const rows = (await home()).rows;
+  const film = findCard(rows, 'Only On A');
+  assert.deepEqual((await admin.get('/api/mylist')).body.items, []);
+  assert.equal((await admin.put(`/api/mylist/${film.id}`)).status, 200);
+  assert.equal((await admin.put(`/api/mylist/${film.id}`)).status, 200); // idempotent
+  assert.equal((await admin.put('/api/mylist/nonsense')).status, 400);
+  assert.deepEqual((await admin.get('/api/mylist')).body.items.map((i) => i.title), ['Only On A']);
+  assert.deepEqual((await admin.get('/api/mylist/ids')).body.ids, [film.id]);
+  const h2 = (await admin.get('/api/home')).body.rows;
+  assert.equal(h2.find((r) => r.id === 'mylist').items[0].title, 'Only On A');
+  assert.equal((await admin.get(`/api/items/${film.id}`)).body.inList, true);
+  assert.equal((await admin.del(`/api/mylist/${film.id}`)).status, 200);
+  assert.deepEqual((await admin.get('/api/mylist')).body.items, []);
+  assert.equal((await admin.get(`/api/items/${film.id}`)).body.inList, false);
+  assert.ok(!(await admin.get('/api/home')).body.rows.some((r) => r.id === 'mylist'));
+});
+
 test('resume merges across servers; progress is written to every reachable copy', async () => {
   const film = findCard((await home()).rows, 'Shared Film');
   const p = (await admin.get(`/api/play/${film.id}`)).body;

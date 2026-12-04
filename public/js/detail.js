@@ -1,6 +1,6 @@
 /** Title page: details, play/resume, and (for series) seasons + episodes. */
 import { h, fmtRuntime, fmtTime } from './util.js';
-import { get, img } from './api.js';
+import { get, put, del, img } from './api.js';
 import { metaLine } from './home.js';
 import { icon } from './icons.js';
 
@@ -77,6 +77,7 @@ export async function mount(root, { id, query }) {
         h('p', { class: 'overview' }, d.overview),
         h('div', { class: 'actions' },
           canPlay ? h('a', { class: 'btn primary', href: playHref, 'data-autofocus': '' }, icon('play'), playLabel) : h('button', { class: 'btn', disabled: true }, 'Unavailable'),
+          listButton(id, d.inList),
           h('a', { class: 'btn', href: '#/', onclick: (e) => { e.preventDefault(); history.back(); } }, icon('back'), 'Back')),
         d.available ? null : h('p', { class: 'notice' }, 'The server holding this title is offline right now.'),
         ...facts,
@@ -106,6 +107,34 @@ export async function mount(root, { id, query }) {
   }
   root.replaceChildren(...parts);
   return cleanup;
+}
+
+/** "+ My List" / "✓ In My List" toggle. Updates at once and rolls back if the server says no. */
+function listButton(id, initial) {
+  let on = !!initial;
+  const label = h('span', null);
+  const b = h('button', { class: 'btn', type: 'button', 'aria-pressed': String(on) }, label);
+  const draw = () => {
+    b.querySelector('svg')?.remove();
+    b.prepend(icon(on ? 'check' : 'plus'));
+    label.textContent = on ? 'In My List' : 'My List';
+    b.setAttribute('aria-pressed', String(on));
+  };
+  draw();
+  b.addEventListener('click', async () => {
+    on = !on;
+    draw();
+    b.disabled = true;
+    try {
+      await (on ? put : del)(`/api/mylist/${id}`);
+    } catch {
+      on = !on;
+      draw();
+    }
+    b.disabled = false;
+    b.focus();
+  });
+  return b;
 }
 
 function episode(e) {

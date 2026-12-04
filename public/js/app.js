@@ -30,7 +30,8 @@ const ROUTES = [
   [/^#\/?$/, 'home', () => import('./home.js'), () => ({})],
   [/^#\/movies$/, 'movies', () => import('./browse.js'), () => ({ type: 'Movie' })],
   [/^#\/shows$/, 'shows', () => import('./browse.js'), () => ({ type: 'Series' })],
-  [/^#\/search\/(.+)$/, 'search', () => import('./search.js'), (m) => ({ q: decodeURIComponent(m[1]) })],
+  [/^#\/mylist$/, 'mylist', () => import('./mylist.js'), () => ({})],
+  [/^#\/search(?:\/(.*))?$/, 'search', () => import('./search.js'), (m) => ({ q: decodeURIComponent(m[1] || '') })],
   [/^#\/title\/([0-9a-f-]+)$/, 'title', () => import('./detail.js'), (m, q) => ({ id: m[1], query: q })],
   [/^#\/watch\/([0-9a-f-]+)$/, 'watch', () => import('./player.js'), (m) => ({ id: m[1], goBack })],
   [/^#\/account$/, 'account', () => import('./account.js'), () => ({ user: state.user, onUser: setUser, onSignOut: signOut })],
@@ -79,6 +80,7 @@ async function render() {
   document.querySelectorAll('.nav-links a').forEach((a) => a.classList.toggle('active', a.dataset.route === name));
   // Pages with long content get a solid top bar; home and title pages let artwork show through it.
   navEl.classList.toggle('solid', !['home', 'title'].includes(name));
+  navEl.classList.remove('hidden'); // a new page always starts with the bar showing
   if (name === 'search') {
     const q = params(re.exec(path)).q;
     if (searchInput.value !== q) searchInput.value = q;
@@ -144,20 +146,34 @@ function wire() {
   if (state.wired) return;
   state.wired = true;
   searchInput.addEventListener('input', debounce(runSearch, 300));
+  // With a remote there is no usable text box: opening the search box opens the on-screen keyboard page instead.
+  searchInput.addEventListener('focus', () => {
+    if (document.body.classList.contains('using-keys') && !location.hash.startsWith('#/search')) {
+      searchInput.blur();
+      location.hash = '#/search';
+    }
+  });
   document.getElementById('search-form').addEventListener('submit', (e) => { e.preventDefault(); runSearch(); searchInput.blur(); });
   addEventListener('hashchange', render);
-  addEventListener('scroll', () => navEl.classList.toggle('scrolled', scrollY > 10), { passive: true });
+  // The top bar slides away while scrolling down (so it never covers the titles) and returns on scroll up,
+  // at the top of the page, or when focus moves into it.
+  let lastY = scrollY;
+  addEventListener('scroll', () => {
+    const y = scrollY;
+    navEl.classList.toggle('scrolled', y > 10);
+    if (y < 80 || y < lastY - 6) navEl.classList.remove('hidden');
+    else if (y > lastY + 6 && y > 140 && !navEl.contains(document.activeElement)) navEl.classList.add('hidden');
+    lastY = y;
+  }, { passive: true });
+  navEl.addEventListener('focusin', () => navEl.classList.remove('hidden'));
   initNav({ goBack });
 }
 
 const runSearch = () => {
   const q = searchInput.value.trim();
-  const onSearch = location.hash.startsWith('#/search/');
-  if (q) {
-    const target = `#/search/${encodeURIComponent(q)}`;
-    if (onSearch) { history.replaceState(null, '', target); render(); } // no history entry per keystroke
-    else location.hash = target;
-  } else if (onSearch) location.hash = '#/';
+  const onSearch = location.hash.startsWith('#/search');
+  if (onSearch) dispatchEvent(new CustomEvent('rflix:query', { detail: q })); // the search page owns its results
+  else if (q) location.hash = `#/search/${encodeURIComponent(q)}`;
 };
 
 async function showLogin(message) {
