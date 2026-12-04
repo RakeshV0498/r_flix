@@ -15,17 +15,35 @@ import { HttpError } from './http-error.js';
 const TEXT_SUB_CODECS = new Set(['srt', 'subrip', 'ass', 'ssa', 'vtt', 'webvtt', 'mov_text']);
 const FINISHED = 0.9; // watched >= 90% counts as "played"
 
-/** Describe what a browser can decode, so Jellyfin can pick direct play vs transcode. */
-export function deviceProfile(pb) {
+/** What the player reports about the device it runs on (it probes the browser's decoders). All optional. */
+export const CAP_TOKENS = ['hevc', 'hevc10', 'av1', 'vp9', 'ac3', 'eac3', 'opus', 'flac', 'mkv', 'surround'];
+
+/** Parse "hevc,ac3,mkv" from the query string; unknown words are ignored. */
+export function parseCaps(raw) {
+  const set = new Set(String(raw || '').toLowerCase().split(',').filter((t) => CAP_TOKENS.includes(t)));
+  return Object.fromEntries([...set].map((t) => [t, true]));
+}
+
+/**
+ * Describe what THIS device can decode, so Jellyfin copies the original video/audio wherever it can and
+ * re-encodes only what it must. The admin settings are the floor; what the device reports adds to them.
+ * @param {object} pb  playback settings
+ * @param {Record<string, boolean>} [caps]  from parseCaps
+ */
+export function deviceProfile(pb, caps = {}) {
   const bitrate = Math.round(pb.maxBitrateMbps * 1_000_000);
-  const h264Codecs = pb.allowHevc ? 'h264,hevc' : 'h264';
+  const hevc = pb.allowHevc || caps.hevc;
+  const videoCodecs = ['h264', ...(hevc ? ['hevc'] : []), ...(caps.av1 ? ['av1'] : []), ...(caps.vp9 ? ['vp9'] : [])];
+  const h264Codecs = hevc ? 'h264,hevc' : 'h264';
+  const audioDirect = [...new Set([...pb.directPlayAudio.split(','), ...(caps.ac3 ? ['ac3'] : []), ...(caps.eac3 ? ['eac3'] : []), ...(caps.opus ? ['opus'] : []), ...(caps.flac ? ['flac'] : [])])];
+  const audioHls = ['aac', 'mp3', ...(caps.ac3 ? ['ac3'] : []), ...(caps.eac3 ? ['eac3'] : [])];
   return {
     Name: 'r_flix web',
     MaxStreamingBitrate: bitrate,
     MaxStaticBitrate: bitrate,
     MusicStreamingTranscodingBitrate: 192000,
     DirectPlayProfiles: [
-      { Container: 'mp4,m4v', Type: 'Video', VideoCodec: h264Codecs, AudioCodec: pb.directPlayAudio },
+      { Container: caps.mkv ? 'mp4,m4v,mkv' : 'mp4,m4v', Type: 'Video', VideoCodec: videoCodecs.join(','), AudioCodec: audioDirect.join(',') },
       { Container: 'webm', Type: 'Video', VideoCodec: 'vp8,vp9,av1', AudioCodec: 'vorbis,opus' },
     ],
     TranscodingProfiles: [
@@ -35,8 +53,8 @@ export function deviceProfile(pb) {
         Protocol: 'hls',
         Context: 'Streaming',
         VideoCodec: h264Codecs,
-        AudioCodec: 'aac,mp3',
-        MaxAudioChannels: '2',
+        AudioCodec: audioHls.join(','),
+        MaxAudioChannels: caps.surround ? '6' : '2', // keep 5.1 where the device can output it
         MinSegments: '1',
         BreakOnNonKeyFrames: true,
       },
@@ -67,8 +85,10 @@ export class Playback {
     this.catalogue = catalogue;
     this.settings = settings;
     this.profile = deviceProfile(settings.values.playback);
+    this.profiles = new Map(); // caps key -> profile
     settings.on('change', () => {
       this.profile = deviceProfile(settings.values.playback);
+      this.profiles.clear();
     });
   }
 
@@ -90,7 +110,7 @@ export class Playback {
    *   quality: viewer's bitrate ceiling in Mbit/s (never above the admin's maximum; omitted = the admin's maximum)
    *   audio: Jellyfin stream index of the audio track the viewer picked (needs a remux/transcode unless it is the default)
    */
-  async prepare(uid, user, { exclude = new Set(), start, forceTranscode = false, audio, quality } = {}) {
+  async prepare(uid, user, { exclude = new Set(), start, forceTranscode = false, audio, quality, caps = {} } = {}) {
     const variants = decodeUid(uid);
     if (!variants) throw new HttpError(400, 'Bad item id');
     const usable = variants.filter((v) => this.reg.get(v.s) && !exclude.has(v.s) && this.reg.get(v.s).online !== false);
@@ -111,9 +131,12 @@ export class Playback {
     const force = forceTranscode || this.cfg.playback.forceTranscode;
     const wantAudio = Number.isInteger(audio) && audio >= 0 ? audio : undefined;
     // The viewer can ask for LESS than the admin allows (slow connection), never more.
-    const cap = this.profile.MaxStreamingBitrate;
+    const capsKey = Object.keys(caps).sort().join(',');
+    if (!this.profiles.has(capsKey)) this.profiles.set(capsKey, capsKey ? deviceProfile(this.cfg.playback, caps) : this.profile);
+    const base = this.profiles.get(capsKey);
+    const cap = base.MaxStreamingBitrate;
     const bitrate = Number.isFinite(quality) && quality > 0 ? Math.min(cap, Math.max(500_000, Math.round(quality * 1_000_000))) : cap;
-    const profile = bitrate === cap ? this.profile : { ...this.profile, MaxStreamingBitrate: bitrate, MaxStaticBitrate: bitrate };
+    const profile = bitrate === cap ? base : { ...base, MaxStreamingBitrate: bitrate, MaxStaticBitrate: bitrate };
     let lastErr;
     for (const v of usable) {
       const srv = this.reg.get(v.s);
@@ -134,7 +157,7 @@ export class Playback {
         );
         const ms = info?.MediaSources?.[0];
         if (!ms || info.ErrorCode) throw new Error(info?.ErrorCode || 'no playable media source');
-        return await this._describe({ v, srv, info, ms, meta, ud, start, force, user, wantAudio, bitrate });
+        return await this._describe({ v, srv, info, ms, meta, ud, start, force, user, wantAudio, bitrate, caps });
       } catch (err) {
         lastErr = err; // try the next copy on another server
       }
@@ -143,7 +166,7 @@ export class Playback {
     throw new HttpError(502, `Could not start playback: ${lastErr?.publicMessage || (lastErr?.status ? `the server answered ${lastErr.status}` : 'unknown error')}`);
   }
 
-  async _describe({ v, srv, info, ms, meta, ud, start, force, user, wantAudio, bitrate }) {
+  async _describe({ v, srv, info, ms, meta, ud, start, force, user, wantAudio, bitrate, caps = {} }) {
     const playSessionId = info.PlaySessionId;
     let url, mode, playMethod;
     if (ms.SupportsDirectPlay && !force) {
@@ -160,7 +183,12 @@ export class Playback {
       // is delivered fine but phones and most browsers cannot decode it (hls.js "mediaError"). Jellyfin copies this
       // parameter into every playlist/segment URL, so it applies to the whole transcode. Skipped when HEVC is
       // allowed, since devices that decode HEVC usually handle 10-bit too.
-      if (!this.cfg.playback.allowHevc) u.searchParams.set('MaxVideoBitDepth', '8');
+      if (!this.cfg.playback.allowHevc && !caps.hevc10) u.searchParams.set('MaxVideoBitDepth', '8');
+      // Audio: keep 5.1 and give the encoder room, instead of Jellyfin's small default stereo bitrate.
+      const ch = caps.surround ? 6 : 2;
+      u.searchParams.set('MaxAudioChannels', String(ch));
+      u.searchParams.set('TranscodingMaxAudioChannels', String(ch));
+      u.searchParams.set('AudioBitrate', String(ch > 2 ? 640000 : 320000));
       if (wantAudio !== undefined) u.searchParams.set('AudioStreamIndex', String(wantAudio));
       const basePath = new URL(srv.base).pathname.replace(/\/$/, '');
       const p = basePath && u.pathname.startsWith(basePath) ? u.pathname.slice(basePath.length) : u.pathname;

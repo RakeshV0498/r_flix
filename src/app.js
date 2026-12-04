@@ -21,7 +21,7 @@ import { Users, LoginLimiter } from './auth.js';
 import { MyList } from './mylist.js';
 import { Catalogue } from './catalogue.js';
 import { UpstreamError } from './jellyfin.js';
-import { Playback } from './playback.js';
+import { Playback, parseCaps } from './playback.js';
 import { mountProxy, mountImages } from './proxy.js';
 import { decodeUid } from './ids.js';
 import { HttpError } from './http-error.js';
@@ -319,7 +319,7 @@ export function createApp({ dataDir, trustProxy = false, legacy = { servers: [],
   api.get('/play/:uid', wrap(async (req, res) => {
     const exclude = new Set(String(req.query.exclude || '').split(',').filter(Boolean).map(Number));
     const start = req.query.start !== undefined ? Number(req.query.start) : undefined;
-    res.json(await playback.prepare(req.params.uid, req.user, { exclude, start, forceTranscode: req.query.transcode === '1', quality: Number(req.query.quality) > 0 ? Number(req.query.quality) : undefined, audio: req.query.audio !== undefined && /^\d{1,3}$/.test(String(req.query.audio)) ? Number(req.query.audio) : undefined }));
+    res.json(await playback.prepare(req.params.uid, req.user, { exclude, start, forceTranscode: req.query.transcode === '1', caps: parseCaps(req.query.caps), quality: Number(req.query.quality) > 0 ? Number(req.query.quality) : undefined, audio: req.query.audio !== undefined && /^\d{1,3}$/.test(String(req.query.audio)) ? Number(req.query.audio) : undefined }));
   }));
 
   api.post('/progress', wrap(async (req, res) => {

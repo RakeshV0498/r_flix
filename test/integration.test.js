@@ -133,6 +133,17 @@ test('browse splits the library by category and language, series language from t
   assert.ok(['movies', 'shows'].every((id) => rows.some((r) => r.id === id)));
 });
 
+test('a transcode keeps 5.1 audio and a generous audio bitrate when the device reports surround', async () => {
+  const id = findCard((await home()).rows, 'Transcoded').id;
+  const stereo = (await admin.get(`/api/play/${id}`)).body.url;
+  assert.match(stereo, /MaxAudioChannels=2/);
+  const surround = (await admin.get(`/api/play/${id}?caps=hevc10,surround`)).body.url;
+  assert.match(surround, /MaxAudioChannels=6/);
+  assert.match(surround, /AudioBitrate=640000/);
+  assert.ok(!/MaxVideoBitDepth=8/.test(surround)); // a Main10 device gets 10-bit video untouched
+  assert.match(stereo, /MaxVideoBitDepth=8/);
+});
+
 test('resume merges across servers; progress is written to every reachable copy', async () => {
   const film = findCard((await home()).rows, 'Shared Film');
   const p = (await admin.get(`/api/play/${film.id}`)).body;

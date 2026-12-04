@@ -7,13 +7,13 @@
  *   - shell files are fetched network-first, so an update to r_flix shows up on the next load
  *     (the cache is only a fallback), never a stale app.
  */
-const CACHE = 'rflix-shell-v10';
+const CACHE = 'rflix-shell-v11';
 // The WHOLE app shell, so it opens even when the server is slow, restarting or unreachable. (Keep in sync
 // with public/js: a test fails if a script is missing from this list.) Video, API and artwork are never listed.
 const PRECACHE = [
   '/', '/css/app.css', '/manifest.webmanifest', '/favicon.svg', '/icons/icon-192.png',
   '/js/app.js', '/js/api.js', '/js/util.js', '/js/icons.js', '/js/ui.js', '/js/nav.js', '/js/status.js', '/js/cards.js',
-  '/js/auth.js', '/js/account.js', '/js/home.js', '/js/browse.js', '/js/search.js', '/js/mylist.js', '/js/detail.js', '/js/player.js',
+  '/js/auth.js', '/js/account.js', '/js/home.js', '/js/browse.js', '/js/search.js', '/js/mylist.js', '/js/detail.js', '/js/player.js', '/js/caps.js',
   '/js/admin.js', '/js/admin-servers.js', '/js/admin-users.js', '/js/admin-settings.js', '/js/admin-status.js',
 ];
 const SHELL = /^\/(?:$|css\/|js\/|vendor\/|icons\/|favicon\.svg$|manifest\.webmanifest$)/;

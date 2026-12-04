@@ -231,6 +231,14 @@ When a video won't play, r_flix now says why on the player, and writes the detai
 | "The server answered with an error (500)" | Jellyfin couldn't read or transcode the file: check its own log and that the media drive/mount is available. |
 | "The server sent the video, but this browser could not play its format" | The browser couldn't decode what Jellyfin produced. r_flix already asks Jellyfin for 8-bit video when it transcodes (10-bit H.264, common with anime, can't be decoded by phones). The message ends with hls.js's technical reason and the codecs announced; the `[play]` log line shows the source and the transcode target. Try **Always transcode** in Settings, or allow HEVC if your device supports it. |
 
+### Why Jellyfin's own TV app can look and sound better
+
+Jellyfin's TV app plays with Android's native media player, which decodes nearly everything (HEVC, 10-bit, AC-3/E-AC-3/DTS surround, MKV) and can pass HDR and surround straight through. r_flix plays inside the TV's **browser engine**, which decodes less. Whatever it can't decode, Jellyfin has to convert (re-encode the video, and mix the sound down to stereo AAC), and that is where the quality is lost.
+
+To keep that to the minimum, the player **asks the device what it can decode** (HEVC, 10-bit HEVC, AV1, VP9, AC-3, E-AC-3, Opus, FLAC, MKV, 5.1 output) and sends that with every play request. The server then lets Jellyfin copy the original video and audio wherever the device can handle it, keeps 5.1 sound (640 kbit/s AAC when it must convert) and stops forcing 10-bit video down to 8-bit on devices that decode 10-bit HEVC. The **Audio & subtitles** panel shows what the device reported ("This device decodes: …") and whether you are getting the original or a conversion.
+
+What still can't be matched in a browser engine: DTS and TrueHD audio, image subtitles (PGS), Dolby Vision, and anything the TV's browser decoder doesn't support. Those are always converted. If the panel says the device decodes only "H.264", the TV's browser engine (Android System WebView) may be old: update it from the app store.
+
 ### "The file is great but the picture looks soft or washed out"
 
 Open the player's **Audio & subtitles** panel (Menu key on a TV remote, or `a`): the grey box at the top says what the file is and whether you are getting it as it is (**Original quality**) or **Converted by the server**, with Jellyfin's reason. Typical causes:

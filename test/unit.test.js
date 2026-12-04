@@ -7,12 +7,13 @@ import { encrypt, decrypt } from '../src/crypto.js';
 import { hashPassword, verifyPassword, LoginLimiter } from '../src/auth.js';
 import { openDb } from '../src/db.js';
 import { Settings } from '../src/settings.js';
+import { DEFAULTS } from '../src/settings.js';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { rewritePlaylist } from '../src/proxy.js';
-import { deviceProfile } from '../src/playback.js';
+import { deviceProfile, parseCaps } from '../src/playback.js';
 
 const item = (s, id, over = {}) => ({ s, id, type: 'Movie', name: 'X', year: 2000, providers: {}, ...over });
 
@@ -232,4 +233,21 @@ test('category: anime and cartoons are split out of movies and shows', () => {
   assert.equal(categoryOf({ type: 'Movie', genres: ['Anime'] }), 'anime');
   assert.equal(categoryOf({ type: 'Movie', genres: [], tags: ['cartoon'] }), 'cartoons');
   assert.equal(categoryOf({ type: 'Movie', genres: [], path: '/media/Anime/Film/f.mkv' }), 'anime');
+});
+
+
+test('device profile: a basic device is conservative, a capable one gets MKV, HEVC, AC-3 and 5.1', () => {
+  const basic = deviceProfile(DEFAULTS.playback);
+  assert.equal(basic.DirectPlayProfiles[0].Container, 'mp4,m4v');
+  assert.equal(basic.DirectPlayProfiles[0].VideoCodec, 'h264');
+  assert.equal(basic.TranscodingProfiles[0].MaxAudioChannels, '2');
+  const caps = parseCaps('hevc,ac3,eac3,mkv,surround,bogus');
+  assert.deepEqual(Object.keys(caps).sort(), ['ac3', 'eac3', 'hevc', 'mkv', 'surround']);
+  const rich = deviceProfile(DEFAULTS.playback, caps);
+  const d = rich.DirectPlayProfiles[0];
+  assert.equal(d.Container, 'mp4,m4v,mkv');
+  assert.ok(d.VideoCodec.split(',').includes('hevc'));
+  assert.ok(['ac3', 'eac3', 'aac'].every((c) => d.AudioCodec.split(',').includes(c)));
+  assert.equal(rich.TranscodingProfiles[0].MaxAudioChannels, '6');
+  assert.ok(rich.TranscodingProfiles[0].AudioCodec.includes('ac3'));
 });

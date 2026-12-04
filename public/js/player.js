@@ -12,6 +12,7 @@
 import { h, fmtTime, store } from './util.js';
 import { get, img } from './api.js';
 import { icon, setIcon } from './icons.js';
+import { detectCaps } from './caps.js';
 
 const REPORT_EVERY_MS = 15000;
 const HIDE_CONTROLS_MS = 3500;
@@ -281,7 +282,7 @@ export async function mount(root, { id, goBack }) {
     const file = [res, src.videoCodec?.toUpperCase(), src.bitDepth > 8 ? `${src.bitDepth}-bit` : '', src.range && src.range !== 'SDR' ? src.range : '', src.videoBitrateMbps ? `${src.videoBitrateMbps} Mbps` : ''].filter(Boolean).join(' · ');
     const how = i.playMethod === 'DirectPlay' ? 'Original quality (direct play)' : i.playMethod === 'DirectStream' ? 'Original video (remuxed)' : `Converted by the server (limit ${i.maxMbps} Mbps)`;
     const why = i.playMethod === 'Transcode' && i.transcodeReasons?.length ? ` — ${i.transcodeReasons.map((r) => r.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase()).join(', ')}` : '';
-    return `File: ${file || 'unknown'}\nPlaying: ${how}${why}`;
+    return `File: ${file || 'unknown'}\nPlaying: ${how}${why}\nThis device decodes: ${['H.264', ...detectCaps()].join(', ')}`;
   }
 
   function setQuality(v) {
@@ -386,6 +387,8 @@ export async function mount(root, { id, goBack }) {
     if (S.forceTranscode) q.set('transcode', '1');
     if (S.audio !== undefined && S.audio !== S.defaultAudio) q.set('audio', String(S.audio));
     if (S.quality !== 'auto') q.set('quality', String(S.quality));
+    const caps = detectCaps();
+    if (caps.length) q.set('caps', caps.join(','));
     let info;
     try {
       info = await get(`/api/play/${id}?${q}`);
