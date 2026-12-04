@@ -327,7 +327,11 @@ body.in-player .nav, body.in-player .banner { display: none; }
    ===================================================================================================== */
 .player { position: fixed; inset: 0; z-index: 100; background: #000; cursor: none; }
 .player.show-controls { cursor: default; }
-.player video { width: 100%; height: 100%; background: #000; }
+.player video { width: 100%; height: 100%; background: #000; position: relative; z-index: 1; }
+/* Artwork while loading: sits above the (still empty) video and fades away once playback starts. */
+.p-cover { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: 2; opacity: 0; pointer-events: none; transition: opacity 0.5s; filter: brightness(0.55); }
+.player.loading .p-cover { opacity: 1; }
+.p-top, .p-bottom, .p-center, .p-toast, .p-menu, .p-next { z-index: 3; }
 .p-top, .p-bottom { position: absolute; opacity: 0; transition: opacity 0.3s, transform 0.3s var(--ease); pointer-events: none; }
 .p-top { top: 0; left: 0; right: 0; display: flex; align-items: center; gap: 1rem; padding: 1.1rem var(--gutter) 3.5rem; background: linear-gradient(to bottom, rgba(0, 0, 0, 0.78), transparent); transform: translateY(-8px); }
 /* the controls float as a frosted panel */

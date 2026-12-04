@@ -10,11 +10,12 @@
  *  - Fully usable with a TV remote / keyboard (see onKey) and with touch/mouse.
  */
 import { h, fmtTime, store } from './util.js';
-import { get } from './api.js';
+import { get, img } from './api.js';
 import { icon, setIcon } from './icons.js';
 
 const REPORT_EVERY_MS = 15000;
 const HIDE_CONTROLS_MS = 3500;
+const HIDE_PAUSED_MS = 6000;
 const NEXT_COUNTDOWN_S = 8;
 const SEEK_S = 10;
 // Holding or repeating ←/→ speeds up: 10 s, 10 s, 20 s, 30 s, 60 s, 60 s, 120 s (resets after a pause).
@@ -59,12 +60,18 @@ export async function mount(root, { id, goBack }) {
   const bExit = btn('Back', 'back', () => exit());
   const controls = [bExit, bPrev, bPlay, bBack, bFwd, bNext, bSpeed, bMenu, bMute, bFull];
 
+  // Artwork shown while the stream starts (landscape backdrop; episodes have none, so their still).
+  const cover = h('img', { class: 'p-cover', alt: '', src: img(id, 'Backdrop', 1280) });
+  cover.addEventListener('error', () => {
+    if (!cover.dataset.fallback) { cover.dataset.fallback = '1'; cover.src = img(id, 'Primary', 1280); } else cover.remove();
+  });
   const center = h('div', { class: 'p-center' });
   const spinner = h('div', { class: 'spinner' });
   const wrap = h(
     'div',
-    { class: 'player show-controls buffering' },
+    { class: 'player show-controls buffering loading' },
     video,
+    cover,
     h('div', { class: 'p-top' }, bExit, h('div', null, title, sub)),
     center,
     h('div', { class: 'p-bottom' },
@@ -85,15 +92,18 @@ export async function mount(root, { id, goBack }) {
   const fillSeek = () => seek.style.setProperty('--p', `${Number(seek.value) / 10}%`);
   const duration = () => (Number.isFinite(video.duration) && video.duration > 0 ? video.duration : S.info?.durationSeconds || 0);
 
+  /** Fade the controls out (after a few seconds idle, even while paused). Stays up for menus, errors and the next-episode card. */
+  function hideControls() {
+    if (S.destroyed || menuEl || S.dragging || wrap.querySelector('.p-next') || center.querySelector('button')) return;
+    const a = document.activeElement;
+    if (wrap.contains(a) && a.tagName === 'BUTTON') a.blur(); // back to playback keys: ←/→ seek again
+    wrap.classList.remove('show-controls');
+  }
+
   function showControls() {
     wrap.classList.add('show-controls');
     clearTimeout(S.hideTimer);
-    S.hideTimer = setTimeout(() => {
-      // Keep them up while paused or while a control has focus on a remote.
-      const a = document.activeElement;
-      const onControl = wrap.contains(a) && a.tagName === 'BUTTON';
-      if (!video.paused && !onControl && !menuEl) wrap.classList.remove('show-controls');
-    }, HIDE_CONTROLS_MS);
+    S.hideTimer = setTimeout(hideControls, video.paused ? HIDE_PAUSED_MS : HIDE_CONTROLS_MS);
   }
 
   function toggle() {
@@ -492,7 +502,7 @@ export async function mount(root, { id, goBack }) {
   const disposers = [];
 
   on(video, 'playing', () => {
-    wrap.classList.remove('buffering');
+    wrap.classList.remove('buffering', 'loading');
     if (!S.started) {
       S.started = true;
       report('start');
@@ -626,6 +636,8 @@ export async function mount(root, { id, goBack }) {
   // ---------------------------------------------------------------- go
   showControls();
   start();
+  // Open full screen straight away where the browser allows it (a click just started this page).
+  if (!IN_APP && document.fullscreenEnabled && !document.fullscreenElement) wrap.requestFullscreen?.().catch(() => {});
 
   return () => {
     S.destroyed = true;
