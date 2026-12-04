@@ -59,7 +59,6 @@ public class PlayerControls extends FrameLayout {
     private final TextView posText, endText;
     private final ImageView playIcon;
     private final View playBtn;
-    private final Pill audioPill, subsPill, speedPill, qualityPill;
     private final FrameLayout panelWrap;
     private final LinearLayout sheet;
     private View panelReturnFocus;
@@ -92,64 +91,63 @@ public class PlayerControls extends FrameLayout {
 
         View topShade = new View(c);
         topShade.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0xCC000000, 0}));
-        layer.addView(topShade, new LayoutParams(-1, dp(190), Gravity.TOP));
+        layer.addView(topShade, new LayoutParams(-1, dp(120), Gravity.TOP));
         View botShade = new View(c);
         botShade.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0, 0xF2000000}));
-        layer.addView(botShade, new LayoutParams(-1, dp(380), Gravity.BOTTOM));
+        layer.addView(botShade, new LayoutParams(-1, dp(210), Gravity.BOTTOM));
 
         // ---- top: back + title
         LinearLayout top = new LinearLayout(c);
         top.setOrientation(LinearLayout.HORIZONTAL);
         top.setGravity(Gravity.CENTER_VERTICAL);
-        top.setPadding(dp(44), dp(30), dp(44), 0);
-        top.addView(iconButton(R.drawable.ic_back, 48, false, host::close));
+        top.setPadding(dp(28), dp(18), dp(28), 0);
+        top.addView(iconButton(R.drawable.ic_back, 36, false, host::close));
         LinearLayout titles = new LinearLayout(c);
         titles.setOrientation(LinearLayout.VERTICAL);
-        titles.setPadding(dp(18), 0, 0, 0);
-        TextView t = text(title, 26, Color.WHITE, true);
+        titles.setPadding(dp(12), 0, 0, 0);
+        TextView t = text(title, 18, Color.WHITE, true);
         t.setShadowLayer(8, 0, 2, 0xAA000000);
         titles.addView(t);
-        if (subtitle != null && !subtitle.isEmpty()) titles.addView(text(subtitle, 15, 0xFFC4C4D4, false));
+        if (subtitle != null && !subtitle.isEmpty()) titles.addView(text(subtitle, 12, 0xFFC4C4D4, false));
         top.addView(titles);
         layer.addView(top, new LayoutParams(-1, -2, Gravity.TOP));
 
         // ---- bottom: timeline + buttons
         LinearLayout bottom = new LinearLayout(c);
         bottom.setOrientation(LinearLayout.VERTICAL);
-        bottom.setPadding(dp(48), 0, dp(48), dp(28));
+        bottom.setPadding(dp(28), 0, dp(28), dp(14));
 
         LinearLayout times = new LinearLayout(c);
         times.setOrientation(LinearLayout.HORIZONTAL);
-        posText = text("0:00", 15, Color.WHITE, true);
-        endText = text("", 14, 0xFFC4C4D4, false);
+        posText = text("0:00", 12, Color.WHITE, true);
+        endText = text("", 12, 0xFFC4C4D4, false);
         endText.setGravity(Gravity.END);
         times.addView(posText, new LinearLayout.LayoutParams(0, -2, 1));
         times.addView(endText, new LinearLayout.LayoutParams(0, -2, 3));
         timeline = new Timeline(c);
         bottom.addView(times);
-        bottom.addView(timeline, new LinearLayout.LayoutParams(-1, dp(34)));
+        bottom.addView(timeline, new LinearLayout.LayoutParams(-1, dp(24)));
 
         LinearLayout row = new LinearLayout(c);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(0, dp(10), 0, 0);
-        if (hasPrev) row.addView(spaced(iconButton(R.drawable.ic_prev, 52, false, host::prev)));
-        row.addView(spaced(iconButton(R.drawable.ic_rew, 52, false, () -> scrubBy(-10_000))));
-        playBtn = iconButton(R.drawable.ic_pause, 70, true, this::toggle);
+        row.setPadding(0, dp(4), 0, 0);
+        if (hasPrev) row.addView(spaced(iconButton(R.drawable.ic_prev, 40, false, host::prev)));
+        row.addView(spaced(iconButton(R.drawable.ic_rew, 40, false, () -> scrubBy(-10_000))));
+        playBtn = iconButton(R.drawable.ic_pause, 52, true, this::toggle);
         playIcon = (ImageView) playBtn;
         row.addView(spaced(playBtn));
-        row.addView(spaced(iconButton(R.drawable.ic_ffwd, 52, false, () -> scrubBy(10_000))));
-        if (hasNext) row.addView(spaced(iconButton(R.drawable.ic_next, 52, false, host::next)));
+        row.addView(spaced(iconButton(R.drawable.ic_ffwd, 40, false, () -> scrubBy(10_000))));
+        if (hasNext) row.addView(spaced(iconButton(R.drawable.ic_next, 40, false, host::next)));
         View spacer = new View(c);
         row.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1));
-        audioPill = new Pill(c, R.drawable.ic_audio, "Audio", host::audio);
-        subsPill = new Pill(c, R.drawable.ic_subs, "Subtitles", host::subtitles);
-        speedPill = new Pill(c, R.drawable.ic_speed, "Speed", host::speed);
-        qualityPill = new Pill(c, R.drawable.ic_quality, "Quality", host::quality);
-        for (Pill p : new Pill[]{audioPill, subsPill, speedPill, qualityPill}) {
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, dp(56));
-            lp.leftMargin = dp(12);
-            row.addView(p, lp);
+        int[] icons = {R.drawable.ic_audio, R.drawable.ic_subs, R.drawable.ic_speed, R.drawable.ic_quality};
+        Runnable[] acts = {host::audio, host::subtitles, host::speed, host::quality};
+        for (int i = 0; i < 4; i++) {
+            View b = iconButton(icons[i], 40, false, acts[i]);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(40), dp(40));
+            lp.leftMargin = dp(10);
+            row.addView(b, lp);
         }
         bottom.addView(row);
         layer.addView(bottom, new LayoutParams(-1, -2, Gravity.BOTTOM));
@@ -161,13 +159,13 @@ public class PlayerControls extends FrameLayout {
         panelWrap.setOnClickListener(v -> closePanel());
         sheet = new LinearLayout(c);
         sheet.setOrientation(LinearLayout.VERTICAL);
-        sheet.setPadding(dp(28), dp(36), dp(28), dp(28));
+        sheet.setPadding(dp(18), dp(24), dp(18), dp(18));
         GradientDrawable sheetBg = new GradientDrawable();
         sheetBg.setColor(0xF2101018);
         sheetBg.setCornerRadii(new float[]{dp(28), dp(28), 0, 0, 0, 0, dp(28), dp(28)});
         sheet.setBackground(sheetBg);
         sheet.setClickable(true);
-        panelWrap.addView(sheet, new LayoutParams(dp(440), -1, Gravity.END));
+        panelWrap.addView(sheet, new LayoutParams(dp(320), -1, Gravity.END));
         addView(panelWrap, new LayoutParams(-1, -1));
 
         timeline.listener = new Timeline.Listener() {
@@ -191,12 +189,8 @@ public class PlayerControls extends FrameLayout {
     public boolean isShown2() { return shown; }
     public boolean panelOpen() { return panelWrap.getVisibility() == VISIBLE; }
 
-    public void setValues(String audio, String subs, String speed, String quality) {
-        audioPill.setValue(audio);
-        subsPill.setValue(subs);
-        speedPill.setValue(speed);
-        qualityPill.setValue(quality);
-    }
+    /** Kept for the activity; the bar is icon-only now, the side sheet shows the current choice with a tick. */
+    public void setValues(String audio, String subs, String speed, String quality) { }
 
     public void release() {
         h.removeCallbacksAndMessages(null);
@@ -299,8 +293,8 @@ public class PlayerControls extends FrameLayout {
     public void showPanel(String title, String[] labels, int checked, Pick pick) {
         panelReturnFocus = findFocus();
         sheet.removeAllViews();
-        TextView t = text(title, 24, Color.WHITE, true);
-        t.setPadding(dp(12), 0, 0, dp(14));
+        TextView t = text(title, 18, Color.WHITE, true);
+        t.setPadding(dp(10), 0, 0, dp(10));
         sheet.addView(t);
         LinearLayout list = new LinearLayout(getContext());
         list.setOrientation(LinearLayout.VERTICAL);
@@ -313,14 +307,14 @@ public class PlayerControls extends FrameLayout {
             rowV.setPadding(dp(16), 0, dp(16), 0);
             rowV.setFocusable(true);
             rowV.setClickable(true);
-            TextView check = text(i == checked ? "✓" : "", 20, ACCENT, true);
-            TextView label = text(labels[i], 18, Color.WHITE, i == checked);
-            rowV.addView(check, new LinearLayout.LayoutParams(dp(34), -2));
+            TextView check = text(i == checked ? "✓" : "", 16, ACCENT, true);
+            TextView label = text(labels[i], 15, Color.WHITE, i == checked);
+            rowV.addView(check, new LinearLayout.LayoutParams(dp(26), -2));
             rowV.addView(label, new LinearLayout.LayoutParams(0, -2, 1));
             rowBg(rowV, check, label, false);
             rowV.setOnFocusChangeListener((v, f) -> rowBg(rowV, check, label, f));
             rowV.setOnClickListener(v -> { closePanel(); if (pick != null) pick.on(idx); });
-            list.addView(rowV, new LinearLayout.LayoutParams(-1, dp(56)));
+            list.addView(rowV, new LinearLayout.LayoutParams(-1, dp(44)));
             if (i == Math.max(checked, 0) || focus == null) { if (i == Math.max(checked, 0)) focus = rowV; else if (focus == null) focus = rowV; }
         }
         ScrollView sv = new ScrollView(getContext());
@@ -364,7 +358,7 @@ public class PlayerControls extends FrameLayout {
 
     private View spaced(View v) {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(v.getLayoutParams());
-        lp.rightMargin = dp(14);
+        lp.rightMargin = dp(10);
         v.setLayoutParams(lp);
         return v;
     }
@@ -397,64 +391,6 @@ public class PlayerControls extends FrameLayout {
         b.setColorFilter(!primary && focused ? DARK : Color.WHITE);
     }
 
-    /** A labelled button: small caption over the current value ("Audio / English 5.1"). */
-    private class Pill extends LinearLayout {
-        private final TextView tv;
-        private final ImageView icon;
-        private final String caption;
-        private boolean focusedNow;
-
-        Pill(Context c, int iconRes, String caption, Runnable onClick) {
-            super(c);
-            this.caption = caption;
-            setOrientation(HORIZONTAL);
-            setGravity(Gravity.CENTER_VERTICAL);
-            setPadding(dp(18), 0, dp(22), 0);
-            setFocusable(true);
-            setClickable(true);
-            icon = new ImageView(c);
-            icon.setImageResource(iconRes);
-            addView(icon, new LayoutParams(dp(26), dp(26)));
-            tv = new TextView(c);
-            tv.setPadding(dp(10), 0, 0, 0);
-            tv.setMaxWidth(dp(190));
-            tv.setSingleLine(false);
-            tv.setMaxLines(2);
-            addView(tv);
-            style(false);
-            setValue("");
-            setOnFocusChangeListener((v, f) -> {
-                focusedNow = f;
-                style(f);
-                animate().scaleX(f ? 1.08f : 1f).scaleY(f ? 1.08f : 1f).setDuration(120).start();
-                if (f) scheduleHide();
-                setValue(lastValue);
-            });
-            setOnClickListener(v -> onClick.run());
-        }
-
-        private String lastValue = "";
-
-        void setValue(String value) {
-            lastValue = value == null ? "" : value;
-            SpannableString sp = new SpannableString(caption.toUpperCase(Locale.US) + "\n" + (lastValue.isEmpty() ? " " : lastValue));
-            int split = caption.length();
-            sp.setSpan(new AbsoluteSizeSpan(11, true), 0, split, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            sp.setSpan(new ForegroundColorSpan(focusedNow ? 0xFF555566 : 0xFFB8B8CC), 0, split, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            sp.setSpan(new AbsoluteSizeSpan(15, true), split + 1, sp.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            sp.setSpan(new ForegroundColorSpan(focusedNow ? DARK : Color.WHITE), split + 1, sp.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            tv.setText(sp);
-        }
-
-        private void style(boolean f) {
-            GradientDrawable g = new GradientDrawable();
-            g.setCornerRadius(dp(28));
-            g.setColor(f ? Color.WHITE : 0x38FFFFFF);
-            setBackground(g);
-            icon.setColorFilter(f ? DARK : Color.WHITE);
-        }
-    }
-
     /** The progress bar: buffered (faint), played (accent gradient), thumb. Left/Right scrub when focused. */
     private static class Timeline extends View {
         interface Listener { void scrub(long deltaMs); void seekTo(float fraction); }
@@ -482,7 +418,7 @@ public class PlayerControls extends FrameLayout {
         @Override protected void onDraw(Canvas c) {
             float d = getResources().getDisplayMetrics().density;
             float w = getWidth(), cy = getHeight() / 2f;
-            float th = (isFocused() ? 8 : 5) * d;
+            float th = (isFocused() ? 6 : 4) * d;
             p.setShader(null);
             p.setColor(0x44FFFFFF);
             r.set(0, cy - th / 2, w, cy + th / 2);
@@ -497,7 +433,7 @@ public class PlayerControls extends FrameLayout {
                 c.drawRoundRect(r, th, th, p);
                 p.setShader(null);
                 p.setColor(Color.WHITE);
-                c.drawCircle(x, cy, (isFocused() ? 12 : 8) * d, p);
+                c.drawCircle(x, cy, (isFocused() ? 9 : 6) * d, p);
             }
         }
 

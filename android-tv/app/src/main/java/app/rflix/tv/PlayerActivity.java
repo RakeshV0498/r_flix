@@ -117,18 +117,18 @@ public class PlayerActivity extends Activity {
         // "Skip Intro" / "Skip Credits"
         skipBtn = new Button(this);
         skipBtn.setAllCaps(false);
-        skipBtn.setTextSize(18);
+        skipBtn.setTextSize(15);
         skipBtn.setTextColor(Color.WHITE);
         skipBtn.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD));
         android.graphics.drawable.GradientDrawable sg = new android.graphics.drawable.GradientDrawable(
             android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT, new int[]{PlayerControls.ACCENT, PlayerControls.ACCENT2});
         sg.setCornerRadius(80);
         skipBtn.setBackground(sg);
-        skipBtn.setPadding(64, 22, 64, 22);
+        skipBtn.setPadding(40, 14, 40, 14);
         skipBtn.setVisibility(View.GONE);
         skipBtn.setOnClickListener(v -> skipSegment());
         FrameLayout.LayoutParams sp = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.END);
-        sp.setMargins(0, 0, 96, 300);
+        sp.setMargins(0, 0, 60, 170);
         root.addView(skipBtn, sp);
 
         setContentView(root);

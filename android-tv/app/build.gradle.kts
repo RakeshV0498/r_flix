@@ -18,8 +18,8 @@ android {
         applicationId = "app.rflix.tv"
         minSdk = 24
         targetSdk = 34
-        versionCode = 4
-        versionName = "1.3"
+        versionCode = 5
+        versionName = "1.4"
         buildConfigField("String", "RFLIX_URL", "\"${rflixUrl.trim().trimEnd('/')}\"")
         buildConfigField("String", "RFLIX_LOCAL_URL", "\"${rflixLocalUrl.trim().trimEnd('/')}\"")
     }
