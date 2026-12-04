@@ -5,6 +5,10 @@ plugins {
 val rflixUrl: String = (findProperty("rflixUrl") as String?)
     ?: System.getenv("RFLIX_URL")
     ?: ""
+// Home-network address, tried first (e.g. http://192.168.1.50:8080). Blank = ask on the TV.
+val rflixLocalUrl: String = (findProperty("rflixLocalUrl") as String?)
+    ?: System.getenv("RFLIX_LOCAL_URL")
+    ?: ""
 
 android {
     namespace = "app.rflix.tv"
@@ -14,9 +18,10 @@ android {
         applicationId = "app.rflix.tv"
         minSdk = 24
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1"
         buildConfigField("String", "RFLIX_URL", "\"${rflixUrl.trim().trimEnd('/')}\"")
+        buildConfigField("String", "RFLIX_LOCAL_URL", "\"${rflixLocalUrl.trim().trimEnd('/')}\"")
     }
 
     buildFeatures { buildConfig = true }

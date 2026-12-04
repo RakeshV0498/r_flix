@@ -16,6 +16,17 @@ gradle assembleRelease -PrflixUrl=https://rflix.<your-tailnet>.ts.net
 # -> app/build/outputs/apk/release/app-release.apk
 ```
 
+### Home or away: automatic
+
+The app knows two addresses and picks one each time it starts (and when the network changes):
+
+1. **Home address** (`-PrflixLocalUrl=http://<pi-ip>:8080`): tried first, with a 1.5 s check. If the Pi answers you are on the home network, so no Tailscale is needed.
+2. **Tailscale address** (`-PrflixUrl=https://rflix.<tailnet>.ts.net`): used when the home address doesn't answer.
+3. If neither answers, a dialog says so and offers **Retry**, **Open Tailscale** (launches the Tailscale app on the TV) and **Settings**.
+
+Both can also be typed on the TV: press **Menu** (outside the player) to change them. Leave the home address empty to always use Tailscale. Give the Pi a fixed address in your router (a DHCP reservation) so the home address doesn't change.
+You sign in separately on each address (browsers keep logins per address).
+
 Leave `-PrflixUrl` off and the app asks for the address on first launch (press **Menu** on the remote to change it later).
 The release build is signed with the standard debug key, which is fine for sideloading;
 pass `-PrflixKeystore= -PrflixKeystorePassword= -PrflixKeyAlias=` to use your own.
