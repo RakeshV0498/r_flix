@@ -91,57 +91,44 @@ public class PlayerActivity extends Activity {
 
     // ------------------------------------------------------------------------------------------------- UI
 
+    private PlayerControls controls;
+
     private void buildUi() {
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(Color.BLACK);
 
         view = new PlayerView(this);
+        view.setUseController(false);
         view.setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING);
-        view.setControllerShowTimeoutMs(4000);
-        view.setShowSubtitleButton(true);
-        view.setShowNextButton(!nextId.isEmpty());
-        view.setShowPreviousButton(!prevId.isEmpty());
-        view.setShowRewindButton(true);
-        view.setShowFastForwardButton(true);
-        view.setShowShuffleButton(false);
-        view.setControllerAutoShow(true);
         root.addView(view, new FrameLayout.LayoutParams(-1, -1));
-        // The gear in the control bar (and the remote's Menu key) opens Audio / Subtitles / Speed / Quality.
-        View gear = view.findViewById(androidx.media3.ui.R.id.exo_settings);
-        if (gear != null) { gear.setVisibility(View.VISIBLE); gear.setOnClickListener(v -> openSettings()); }
 
-        // Title, top left, shown together with the controls.
-        LinearLayout top = new LinearLayout(this);
-        top.setOrientation(LinearLayout.VERTICAL);
-        top.setPadding(64, 40, 64, 0);
-        titleView = new TextView(this);
-        titleView.setTextColor(Color.WHITE);
-        titleView.setTextSize(22);
-        titleView.setText(info.optString("title"));
-        TextView sub = new TextView(this);
-        sub.setTextColor(0xFFCCCCDD);
-        sub.setTextSize(15);
-        sub.setText(info.optString("subtitle"));
-        top.addView(titleView);
-        top.addView(sub);
-        FrameLayout.LayoutParams tp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START);
-        root.addView(top, tp);
-        view.setControllerVisibilityListener((PlayerView.ControllerVisibilityListener) vis -> {
-            controllerShown = vis == View.VISIBLE;
-            top.setVisibility(controllerShown ? View.VISIBLE : View.INVISIBLE);
-        });
+        controls = new PlayerControls(this, new PlayerControls.Host() {
+            @Override public Player player() { return exo; }
+            @Override public void audio() { pickAudio(); }
+            @Override public void subtitles() { pickSubtitles(); }
+            @Override public void speed() { pickSpeed(); }
+            @Override public void quality() { pickQuality(); }
+            @Override public void next() { if (!nextId.isEmpty()) finishWith(false, nextId, null, null); }
+            @Override public void prev() { if (!prevId.isEmpty()) finishWith(false, null, prevId, null); }
+            @Override public void close() { finishWith(false, null, null, null); }
+        }, info.optString("title"), info.optString("subtitle"), !nextId.isEmpty(), !prevId.isEmpty());
+        root.addView(controls, new FrameLayout.LayoutParams(-1, -1));
 
         // "Skip Intro" / "Skip Credits"
         skipBtn = new Button(this);
         skipBtn.setAllCaps(false);
         skipBtn.setTextSize(18);
         skipBtn.setTextColor(Color.WHITE);
-        skipBtn.setBackgroundColor(0xE08B5CF6);
-        skipBtn.setPadding(56, 24, 56, 24);
+        skipBtn.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD));
+        android.graphics.drawable.GradientDrawable sg = new android.graphics.drawable.GradientDrawable(
+            android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT, new int[]{PlayerControls.ACCENT, PlayerControls.ACCENT2});
+        sg.setCornerRadius(80);
+        skipBtn.setBackground(sg);
+        skipBtn.setPadding(64, 22, 64, 22);
         skipBtn.setVisibility(View.GONE);
         skipBtn.setOnClickListener(v -> skipSegment());
         FrameLayout.LayoutParams sp = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.END);
-        sp.setMargins(0, 0, 96, 220);
+        sp.setMargins(0, 0, 96, 300);
         root.addView(skipBtn, sp);
 
         setContentView(root);
@@ -221,20 +208,7 @@ public class PlayerActivity extends Activity {
         long start = (long) (info.optDouble("startSeconds", 0) * 1000);
         if (start > 0) player.seekTo(start);
 
-        // Next / Previous episode: the controller's buttons end this screen and tell the web app which one to open.
-        view.setPlayer(new ForwardingPlayer(player) {
-            @Override public Commands getAvailableCommands() {
-                Commands.Builder b = super.getAvailableCommands().buildUpon();
-                if (!nextId.isEmpty()) b.add(COMMAND_SEEK_TO_NEXT).add(COMMAND_SEEK_TO_NEXT_MEDIA_ITEM);
-                if (!prevId.isEmpty()) b.add(COMMAND_SEEK_TO_PREVIOUS).add(COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM);
-                return b.build();
-            }
-            @Override public boolean isCommandAvailable(int command) { return getAvailableCommands().contains(command); }
-            @Override public void seekToNext() { if (!nextId.isEmpty()) finishWith(false, nextId, null, null); }
-            @Override public void seekToNextMediaItem() { seekToNext(); }
-            @Override public void seekToPrevious() { if (!prevId.isEmpty()) finishWith(false, null, prevId, null); }
-            @Override public void seekToPreviousMediaItem() { seekToPrevious(); }
-        });
+        view.setPlayer(player);
 
         player.addListener(new Player.Listener() {
             @Override public void onPlaybackStateChanged(int state) {
@@ -246,6 +220,7 @@ public class PlayerActivity extends Activity {
                 finishWith(false, null, null, e.getErrorCodeName());
             }
             @Override public void onTracksChanged(Tracks tracks) {
+                refreshPills();
                 // The file has a video or audio track this device cannot decode at all: ask the web app to fall back to
                 // a converted stream rather than playing without picture or sound.
                 boolean v = false, vOk = false, a = false, aOk = false;
@@ -256,6 +231,10 @@ public class PlayerActivity extends Activity {
                 if ((v && !vOk) || (a && !aOk)) finishWith(false, null, null, "unsupported " + ((v && !vOk) ? "video" : "audio") + " format");
             }
         });
+        player.addListener(new Player.Listener() {
+            @Override public void onPlaybackParametersChanged(androidx.media3.common.PlaybackParameters pp) { refreshPills(); }
+        });
+        refreshPills();
         player.prepare();
         player.setPlayWhenReady(true);
         ui.post(tick);
@@ -311,21 +290,12 @@ public class PlayerActivity extends Activity {
     @Override
     public boolean dispatchKeyEvent(KeyEvent e) {
         int k = e.getKeyCode();
-        if (e.getAction() == KeyEvent.ACTION_DOWN && (k == KeyEvent.KEYCODE_MENU || k == KeyEvent.KEYCODE_SETTINGS
-            || k == KeyEvent.KEYCODE_CAPTIONS || k == KeyEvent.KEYCODE_TV_AUDIO_DESCRIPTION)) {
-            openSettings();
-            return true;
-        }
-        if (e.getAction() == KeyEvent.ACTION_DOWN && skipBtn.getVisibility() == View.VISIBLE && !controllerShown
+        if (e.getAction() == KeyEvent.ACTION_DOWN && skipBtn.getVisibility() == View.VISIBLE && !controls.isShown2() && !controls.panelOpen()
             && (k == KeyEvent.KEYCODE_DPAD_CENTER || k == KeyEvent.KEYCODE_ENTER)) {
             skipSegment();
             return true;
         }
-        if (e.getAction() == KeyEvent.ACTION_DOWN && k == KeyEvent.KEYCODE_BACK && controllerShown) {
-            view.hideController();
-            return true;
-        }
-        if (view.dispatchKeyEvent(e)) return true;
+        if (exo != null && controls.onKey(e)) return true;
         return super.dispatchKeyEvent(e);
     }
 
@@ -335,26 +305,6 @@ public class PlayerActivity extends Activity {
     private static final float[] SPEEDS = {0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f};
     private static final String[] QUALITY_LABELS = {"Auto (best)", "4K / 40 Mbps", "1080p / 16 Mbps", "720p / 6 Mbps", "480p / 2.5 Mbps"};
     private static final String[] QUALITY_VALUES = {"auto", "40", "16", "6", "2.5"};
-
-    private AlertDialog dialog;
-
-    private void openSettings() {
-        if (exo == null || finished) return;
-        if (dialog != null && dialog.isShowing()) return;
-        view.hideController();
-        String[] items = {"Audio", "Subtitles", "Speed  (" + speedLabel() + ")", "Quality  (" + qualityLabel() + ")", "Info"};
-        dialog = new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-            .setTitle("Settings")
-            .setItems(items, (d, i) -> {
-                if (i == 0) pickAudio();
-                else if (i == 1) pickSubtitles();
-                else if (i == 2) pickSpeed();
-                else if (i == 3) pickQuality();
-                else showInfo();
-            })
-            .create();
-        dialog.show();
-    }
 
     private String speedLabel() {
         float sp = exo.getPlaybackParameters().speed;
@@ -452,25 +402,27 @@ public class PlayerActivity extends Activity {
         return sb.toString().trim();
     }
 
-    private void showInfo() {
-        StringBuilder sb = new StringBuilder();
-        sb.append(info.optString("playMethod")).append(" · ").append(info.optString("mode")).append('\n');
-        Format v = exo.getVideoFormat(), a = exo.getAudioFormat();
-        if (v != null) sb.append("Video: ").append(v.sampleMimeType).append(' ').append(v.width).append('x').append(v.height).append('\n');
-        if (a != null) sb.append("Audio: ").append(a.sampleMimeType).append(' ').append(a.channelCount).append("ch\n");
-        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle("Playback info").setMessage(sb.toString()).setPositiveButton("OK", null).show();
-    }
-
-    private interface Pick { void on(int i); }
-
-    private void show(String title, String[] labels, int checked, Pick pick) {
-        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-            .setTitle(title)
-            .setSingleChoiceItems(labels, checked, (d, i) -> { d.dismiss(); pick.on(i); })
-            .show();
+    private void show(String title, String[] labels, int checked, PlayerControls.Pick pick) {
+        controls.showPanel(title, labels, checked, i -> { pick.on(i); refreshPills(); });
     }
 
     private void toast(String m) { android.widget.Toast.makeText(this, m, android.widget.Toast.LENGTH_SHORT).show(); }
+
+    /** Current choices shown on the control bar's buttons. */
+    private void refreshPills() {
+        if (exo == null || controls == null) return;
+        String audio = "", subs = "Off";
+        for (Tracks.Group g : exo.getCurrentTracks().getGroups()) {
+            if (g.getType() == C.TRACK_TYPE_AUDIO && g.isSelected() && g.length > 0) audio = trackLabel(g.getTrackFormat(0), 1);
+            if (g.getType() == C.TRACK_TYPE_TEXT && g.isSelected() && g.length > 0
+                && !exo.getTrackSelectionParameters().disabledTrackTypes.contains(C.TRACK_TYPE_TEXT)) subs = trackLabel(g.getTrackFormat(0), 1);
+        }
+        if (audio.isEmpty()) {
+            JSONArray tr = info.optJSONArray("audioTracks");
+            if (tr != null) for (int i = 0; i < tr.length(); i++) if (tr.optJSONObject(i).optInt("index") == info.optInt("audioIndex", -1)) audio = tr.optJSONObject(i).optString("label");
+        }
+        controls.setValues(audio, subs, speedLabel(), qualityLabel());
+    }
 
     private String reloadKey, reloadStr;
     private int reloadInt;
@@ -532,6 +484,7 @@ public class PlayerActivity extends Activity {
         ui.removeCallbacksAndMessages(null);
         double pos = exo != null ? exo.getCurrentPosition() / 1000.0 : 0;
         if (exo != null && started && error == null) report("stop");
+        if (controls != null) controls.release();
         if (exo != null) { view.setPlayer(null); exo.release(); exo = null; }
         Intent r = new Intent();
         r.putExtra("positionSeconds", pos);
