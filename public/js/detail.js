@@ -2,6 +2,7 @@
 import { h, fmtRuntime, fmtTime } from './util.js';
 import { get, img } from './api.js';
 import { metaLine } from './home.js';
+import { icon } from './icons.js';
 
 /** Which episode should "Play" start? In-progress first, then first unwatched, else the first. */
 export function pickEpisode(flat) {
@@ -11,7 +12,7 @@ export function pickEpisode(flat) {
 }
 
 export async function mount(root, { id, query }) {
-  root.replaceChildren(h('div', { class: 'loading' }, 'Loading…'));
+  root.replaceChildren(h('div', { 'aria-busy': 'true' }, h('div', { class: 'skel skel-hero' })));
   let d;
   try {
     d = await get(`/api/items/${id}`);
@@ -22,7 +23,7 @@ export async function mount(root, { id, query }) {
 
   let seasons = [];
   let playHref = `#/watch/${id}`;
-  let playLabel = d.resumeSeconds > 0 ? `▶ Resume · ${fmtTime(d.resumeSeconds)}` : '▶ Play';
+  let playLabel = d.resumeSeconds > 0 ? `Resume · ${fmtTime(d.resumeSeconds)}` : 'Play';
 
   if (d.type === 'Series') {
     try {
@@ -35,7 +36,7 @@ export async function mount(root, { id, query }) {
     if (flat.length) {
       const { ep, resuming } = pickEpisode(flat);
       playHref = `#/watch/${ep.id}`;
-      playLabel = `▶ ${resuming ? 'Resume' : 'Play'} S${ep.season}:E${ep.number ?? '?'}`;
+      playLabel = `${resuming ? 'Resume' : 'Play'} S${ep.season}:E${ep.number ?? '?'}`;
       // Hero "Play" on a series lands here with ?play=1: jump straight into the episode.
       // Replace the URL first so Back returns to a normal title page instead of re-triggering autoplay.
       if (query.get('play') === '1' && ep.available) {
@@ -75,8 +76,8 @@ export async function mount(root, { id, query }) {
         metaLine(d),
         h('p', { class: 'overview' }, d.overview),
         h('div', { class: 'actions' },
-          canPlay ? h('a', { class: 'btn primary', href: playHref, 'data-autofocus': '' }, playLabel) : h('button', { class: 'btn', disabled: true }, 'Unavailable'),
-          h('a', { class: 'btn', href: '#/', onclick: (e) => { e.preventDefault(); history.back(); } }, '← Back')),
+          canPlay ? h('a', { class: 'btn primary', href: playHref, 'data-autofocus': '' }, icon('play'), playLabel) : h('button', { class: 'btn', disabled: true }, 'Unavailable'),
+          h('a', { class: 'btn', href: '#/', onclick: (e) => { e.preventDefault(); history.back(); } }, icon('back'), 'Back')),
         d.available ? null : h('p', { class: 'notice' }, 'The server holding this title is offline right now.'),
         ...facts,
       ),

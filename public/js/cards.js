@@ -1,6 +1,13 @@
-/** Shared UI pieces: title cards and horizontally scrolling rows. */
+/** Shared UI pieces: title cards, horizontally scrolling rows, grids and loading skeletons. */
 import { h } from './util.js';
 import { img, hrefFor } from './api.js';
+
+/** A stable hue (0-359) from a title, so a card without artwork still gets its own colour. */
+export function hueOf(text) {
+  let n = 0;
+  for (const ch of String(text)) n = (n * 31 + ch.charCodeAt(0)) % 360;
+  return n;
+}
 
 /**
  * One title card.
@@ -11,14 +18,18 @@ import { img, hrefFor } from './api.js';
 export function card(item, kind, { play = false } = {}) {
   const src = kind === 'poster' ? img(item.id, 'Primary', 300) : img(item.id, item.type === 'Episode' ? 'Primary' : 'Landscape', 600);
   const picture = h('img', { src, alt: '', loading: 'lazy', decoding: 'async' });
-  // No artwork? Drop the broken image and let the title text show through.
+  // No artwork? Drop the broken image and let the coloured title tile show through.
   picture.addEventListener('error', () => picture.remove());
 
-  const thumb = h('div', { class: 'thumb' }, h('div', { class: 'fallback' }, item.title), picture);
+  const fallback = h('div', { class: 'fallback' }, item.title);
+  fallback.style.setProperty('--h', String(hueOf(item.title))); // CSSOM is allowed by our CSP; inline attributes are not
+  const thumb = h('div', { class: 'thumb' }, fallback, picture);
   if (item.progress != null) thumb.append(h('div', { class: 'bar' }, bar(item.progress)));
   if (!item.available) thumb.append(h('span', { class: 'chip off' }, 'Offline'));
   else if (item.played && item.type !== 'Series') thumb.append(h('span', { class: 'chip done' }, '✓'));
-  if (item.servers.length > 1) thumb.append(h('span', { class: 'chip srv' }, item.servers.join(' + ')));
+  // Shown on hover/focus: the rating and, for titles on several servers, which ones.
+  const info = [item.rating ? h('span', { class: 'chip rate' }, `★ ${item.rating}`) : null, item.servers.length > 1 ? h('span', { class: 'chip srv' }, item.servers.join(' + ')) : null].filter(Boolean);
+  if (info.length) thumb.append(h('div', { class: 'thumb-info' }, info));
 
   return h(
     'a',
@@ -35,7 +46,7 @@ export function card(item, kind, { play = false } = {}) {
 
 function bar(pct) {
   const fill = h('i');
-  fill.style.width = `${Math.max(2, Math.min(100, pct))}%`; // CSSOM is allowed by our CSP; inline attributes are not
+  fill.style.width = `${Math.max(2, Math.min(100, pct))}%`;
   return fill;
 }
 
@@ -59,4 +70,22 @@ export function row({ title, items, kind, more, play }) {
 
 export function grid(items, kind = 'poster') {
   return h('div', { class: 'grid' }, items.map((it) => card(it, kind)));
+}
+
+// ------------------------------------------------------------------ loading skeletons
+// Shimmering placeholders shaped like the page that is about to appear, instead of a plain "Loading…".
+
+const skelCards = (n) => Array.from({ length: n }, () => h('div', { class: 'skel skel-card' }));
+
+/** Home: a hero block and two rows of cards. */
+export function skeletonHome() {
+  return h('div', { 'aria-busy': 'true', 'aria-label': 'Loading your library' },
+    h('div', { class: 'skel skel-hero' }),
+    h('div', { class: 'skel skel-line' }), h('div', { class: 'skel-row' }, skelCards(8)),
+    h('div', { class: 'skel skel-line' }), h('div', { class: 'skel-row' }, skelCards(8)));
+}
+
+/** Browse / search: a heading and a grid of cards. */
+export function skeletonGrid() {
+  return h('div', { class: 'grid', 'aria-busy': 'true' }, skelCards(12));
 }

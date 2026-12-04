@@ -5,7 +5,7 @@ import { field, notice, run } from './ui.js';
 
 function shell(title, subtitle, ...children) {
   return h('div', { class: 'auth-page' }, h('div', { class: 'auth-card' },
-    h('div', { class: 'auth-logo' }, 'R_FLIX'), h('h1', null, title), subtitle ? h('p', { class: 'auth-sub' }, subtitle) : null, ...children));
+    h('div', { class: 'auth-logo' }, 'r_flix'), h('h1', null, title), subtitle ? h('p', { class: 'auth-sub' }, subtitle) : null, ...children));
 }
 
 /** @param {{message?:string, onDone:(user:object)=>void}} opts */

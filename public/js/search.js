@@ -1,11 +1,11 @@
 /** Search results across the merged catalogue (both servers). */
 import { h } from './util.js';
 import { get } from './api.js';
-import { grid } from './cards.js';
+import { grid, skeletonGrid } from './cards.js';
 
 export async function mount(root, { q }) {
   const ctl = new AbortController();
-  root.replaceChildren(h('div', { class: 'page' }, h('h1', null, `Results for “${q}”`), h('p', { class: 'loading' }, 'Searching…')));
+  root.replaceChildren(h('div', { class: 'page' }, h('h1', null, `Results for “${q}”`), skeletonGrid()));
   try {
     const { items } = await get(`/api/search?q=${encodeURIComponent(q)}`, { signal: ctl.signal });
     root.replaceChildren(

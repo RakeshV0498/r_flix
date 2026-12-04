@@ -1,8 +1,10 @@
 /** Home: hero banner + rows (Continue Watching, Recently Added, Movies, TV Shows, genres). */
 import { h, fmtRuntime } from './util.js';
 import { get, img } from './api.js';
-import { row } from './cards.js';
+import { row, skeletonHome } from './cards.js';
+import { icon } from './icons.js';
 
+/** Rating, year, age rating, length and genres as small glass tags. */
 export function metaLine(item) {
   return h(
     'div',
@@ -12,7 +14,7 @@ export function metaLine(item) {
     item.officialRating ? h('span', { class: 'pill' }, item.officialRating) : null,
     item.runtime ? h('span', null, fmtRuntime(item.runtime)) : null,
     item.type === 'Series' ? h('span', null, 'Series') : null,
-    item.genres.length ? h('span', null, item.genres.slice(0, 3).join(' · ')) : null,
+    item.genres.slice(0, 3).map((g) => h('span', null, g)),
   );
 }
 
@@ -37,19 +39,20 @@ function hero(item) {
       h(
         'div',
         { class: 'hero-body' },
-        heading,
+        h('span', { class: 'eyebrow' }, 'Featured'),
+        h('div', null, heading),
         metaLine(item),
         h('p', { class: 'hero-text' }, item.overview),
         h('div', { class: 'actions' },
-          h('a', { class: 'btn primary', href: playHref, 'data-autofocus': '' }, '▶ Play'),
-          h('a', { class: 'btn', href: `#/title/${item.id}` }, 'ⓘ More Info')),
+          h('a', { class: 'btn primary', href: playHref, 'data-autofocus': '' }, icon('play'), 'Play'),
+          h('a', { class: 'btn', href: `#/title/${item.id}` }, icon('info'), 'More info')),
       ),
     );
   }
 }
 
 export async function mount(root) {
-  root.replaceChildren(h('div', { class: 'loading' }, 'Loading your library…'));
+  root.replaceChildren(skeletonHome());
   let alive = true;
 
   async function load(initial) {

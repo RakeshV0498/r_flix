@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#141414">
+  <meta name="theme-color" content="#0a0a12">
   <title>r_flix</title>
   <!-- Installable app (PWA): manifest + icons; iOS uses the apple-* tags -->
   <link rel="manifest" href="/manifest.webmanifest">
@@ -11,20 +11,29 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="r_flix">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/css/app.css">
 </head>
 <body>
   <header id="nav" class="nav">
-    <a class="logo" href="#/" aria-label="r_flix home">R_FLIX</a>
+    <a class="logo" href="#/" aria-label="r_flix home">r<span>_</span>flix</a>
     <nav class="nav-links" aria-label="Main">
-      <a href="#/" data-route="home">Home</a>
-      <a href="#/shows" data-route="shows">Shows</a>
-      <a href="#/movies" data-route="movies">Movies</a>
-      <a href="#/admin" data-route="admin" id="admin-link" hidden>Admin</a>
+      <a href="#/" data-route="home">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/></svg><span>Home</span>
+      </a>
+      <a href="#/shows" data-route="shows">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="7" width="20" height="13" rx="2"/><polyline points="17 2 12 7 7 2"/></svg><span>Shows</span>
+      </a>
+      <a href="#/movies" data-route="movies">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="20" height="18" rx="3"/><line x1="7" y1="3" x2="7" y2="21"/><line x1="17" y1="3" x2="17" y2="21"/><line x1="2" y1="12" x2="22" y2="12"/></svg><span>Movies</span>
+      </a>
+      <a href="#/admin" data-route="admin" id="admin-link" hidden>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg><span>Admin</span>
+      </a>
     </nav>
     <form id="search-form" class="search" role="search" action="#">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
       <input id="search" type="search" placeholder="Search titles" aria-label="Search titles" autocomplete="off" enterkeyhint="search">
     </form>
     <div id="status" class="status" role="status" aria-live="polite"></div>

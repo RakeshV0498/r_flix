@@ -11,6 +11,7 @@
  */
 import { h, fmtTime, store } from './util.js';
 import { get } from './api.js';
+import { icon, setIcon } from './icons.js';
 
 const REPORT_EVERY_MS = 15000;
 const HIDE_CONTROLS_MS = 3500;
@@ -34,15 +35,17 @@ export async function mount(root, { id, goBack }) {
   const sub = h('div', { class: 'p-sub' });
   const seek = h('input', { type: 'range', min: '0', max: '1000', value: '0', tabindex: '-1', 'aria-label': 'Seek' });
   const time = h('span', { class: 'p-time' }, '0:00');
-  const btn = (label, text, onclick, extra = {}) => h('button', { class: 'p-btn', 'aria-label': label, title: label, onclick, ...extra }, text);
-  const bPlay = btn('Play / pause', '▶', () => toggle());
-  const bBack = btn('Back 10 seconds', '⟲ 10', () => skip(-SEEK_S));
-  const bFwd = btn('Forward 10 seconds', '10 ⟳', () => skip(SEEK_S));
-  const bNext = btn('Next episode', '⏭', () => playNext(), { hidden: true });
-  const bMute = btn('Mute', '🔊', () => { video.muted = !video.muted; });
-  const bCC = btn('Subtitles', 'CC', () => cycleSubs(), { hidden: true });
-  const bFull = btn('Fullscreen', '⛶', () => toggleFullscreen());
-  const bExit = btn('Back', '←', () => exit());
+  // Icon buttons: an inline SVG plus an optional short text label (the "10" on the skip buttons).
+  const btn = (label, iconName, onclick, { text, ...extra } = {}) =>
+    h('button', { class: 'p-btn', 'aria-label': label, title: label, onclick, ...extra }, icon(iconName), text ? h('span', null, text) : null);
+  const bPlay = btn('Play / pause', 'play', () => toggle(), { class: 'p-btn main' });
+  const bBack = btn('Back 10 seconds', 'rewind', () => skip(-SEEK_S), { text: '10' });
+  const bFwd = btn('Forward 10 seconds', 'forward', () => skip(SEEK_S), { text: '10' });
+  const bNext = btn('Next episode', 'next', () => playNext(), { hidden: true });
+  const bMute = btn('Mute', 'volume', () => { video.muted = !video.muted; });
+  const bCC = btn('Subtitles', 'captions', () => cycleSubs(), { hidden: true });
+  const bFull = btn('Fullscreen', 'fullscreen', () => toggleFullscreen());
+  const bExit = btn('Back', 'back', () => exit());
   const controls = [bExit, bPlay, bBack, bFwd, bNext, bMute, bCC, bFull];
 
   const center = h('div', { class: 'p-center' });
@@ -67,6 +70,8 @@ export async function mount(root, { id, goBack }) {
     wrap.append(el);
     setTimeout(() => el.remove(), action ? 9000 : 1600);
   };
+  // The played part of the seek bar is painted with the accent gradient via a CSS variable (CSSOM: allowed by our CSP).
+  const fillSeek = () => seek.style.setProperty('--p', `${Number(seek.value) / 10}%`);
   const duration = () => (Number.isFinite(video.duration) && video.duration > 0 ? video.duration : S.info?.durationSeconds || 0);
 
   function showControls() {
@@ -314,7 +319,7 @@ export async function mount(root, { id, goBack }) {
       h('div', null, label),
       h('div', { class: 'p-sub' }, next.title),
       h('div', { class: 'actions' },
-        h('button', { class: 'btn primary', 'data-autofocus': '', onclick: playNext }, '▶ Play now'),
+        h('button', { class: 'btn primary', 'data-autofocus': '', onclick: playNext }, icon('play'), 'Play now'),
         h('button', { class: 'btn', onclick: () => { clearInterval(S.nextTimer); card.remove(); exit(); } }, 'Close')));
     wrap.append(card);
     wrap.classList.add('show-controls');
@@ -342,11 +347,11 @@ export async function mount(root, { id, goBack }) {
   });
   on(video, 'waiting', () => wrap.classList.add('buffering'));
   on(video, 'canplay', () => wrap.classList.remove('buffering'));
-  on(video, 'pause', () => { bPlay.textContent = '▶'; showControls(); report('progress'); });
-  on(video, 'play', () => { bPlay.textContent = '⏸'; showControls(); });
+  on(video, 'pause', () => { setIcon(bPlay, 'play'); showControls(); report('progress'); });
+  on(video, 'play', () => { setIcon(bPlay, 'pause'); showControls(); });
   on(video, 'seeked', () => report('progress'));
   on(video, 'volumechange', () => {
-    bMute.textContent = video.muted || video.volume === 0 ? '🔇' : '🔊';
+    setIcon(bMute, video.muted || video.volume === 0 ? 'mute' : 'volume');
     store.set('rflix.volume', video.volume);
     store.set('rflix.muted', video.muted);
   });
@@ -354,6 +359,7 @@ export async function mount(root, { id, goBack }) {
     const d = duration();
     time.textContent = `${fmtTime(video.currentTime)} / ${fmtTime(d)}`;
     if (!S.dragging && d) seek.value = String(Math.round((video.currentTime / d) * 1000));
+    fillSeek();
   });
   on(video, 'ended', () => {
     sendStop();
@@ -362,7 +368,7 @@ export async function mount(root, { id, goBack }) {
   });
   on(video, 'error', () => onFailure(`media error ${video.error?.code ?? ''}`));
   on(seek, 'pointerdown', () => { S.dragging = true; });
-  on(seek, 'input', () => { const d = duration(); if (d) video.currentTime = (Number(seek.value) / 1000) * d; });
+  on(seek, 'input', () => { const d = duration(); if (d) video.currentTime = (Number(seek.value) / 1000) * d; fillSeek(); });
   on(seek, 'change', () => { S.dragging = false; });
   on(video, 'click', toggle);
   on(video, 'dblclick', toggleFullscreen);

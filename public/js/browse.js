@@ -1,7 +1,7 @@
 /** Movies / Shows grid with genre + sort filters and incremental loading. */
 import { h } from './util.js';
 import { get } from './api.js';
-import { grid } from './cards.js';
+import { grid, skeletonGrid } from './cards.js';
 
 const SORTS = [['added', 'Recently added'], ['name', 'A–Z'], ['year', 'Year'], ['rating', 'Rating']];
 const PAGE = 60;
@@ -12,7 +12,7 @@ export async function mount(root, { type }) {
   const heading = h('h1', null, type === 'Movie' ? 'Movies' : 'TV Shows');
   const sortPills = h('div', { class: 'pills', role: 'group', 'aria-label': 'Sort' });
   const genrePills = h('div', { class: 'pills', role: 'group', 'aria-label': 'Genre' });
-  const results = h('div');
+  const results = h('div', null, skeletonGrid());
   const more = h('button', { class: 'btn', hidden: true, onclick: () => loadPage() }, 'Load more');
   root.replaceChildren(h('div', { class: 'page' }, heading, sortPills, genrePills, results, h('div', null, more)));
 
@@ -45,7 +45,8 @@ export async function mount(root, { type }) {
       if (!alive) return;
       if (!genres.length) { genres = d.genres; drawPills(genres); }
       state.total = d.total;
-      if (state.offset === 0 && !d.items.length) results.replaceChildren(h('p', { class: 'empty' }, 'Nothing here.'));
+      if (state.offset === 0) results.replaceChildren(); // first page: clear the loading skeleton
+      if (state.offset === 0 && !d.items.length) results.append(h('p', { class: 'empty' }, 'Nothing here.'));
       else results.append(grid(d.items));
       state.offset += d.items.length;
       more.hidden = state.offset >= state.total;
