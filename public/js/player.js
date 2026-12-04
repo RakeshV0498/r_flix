@@ -205,7 +205,7 @@ export async function mount(root, { id, goBack }) {
     S.audio = index;
     store.set('rflix.audio', t.lang || t.label);
     toast(`Audio: ${t.label}`);
-    start(S.pending ?? video.currentTime);
+    start(S.pending ?? S.nativePos ?? video.currentTime);
   }
 
   // ---- the Audio / Subtitles / Speed panel (remote friendly: ↑↓ within a column, ←→ between columns)
@@ -291,7 +291,7 @@ export async function mount(root, { id, goBack }) {
     store.set('rflix.quality', v);
     S.forceTranscode = false;
     toast(`Quality: ${QUALITIES.find(([, x]) => String(x) === String(v))?.[0]}`);
-    start(S.pending ?? video.currentTime);
+    start(S.pending ?? S.nativePos ?? video.currentTime);
   }
 
   // ---- Skip Intro / Recap / Credits
@@ -444,6 +444,8 @@ export async function mount(root, { id, goBack }) {
       if (S.destroyed) return;
       S.nativePos = r.positionSeconds || 0;
       if (r.error) return onFailure(`native ${r.error}`);
+      if (r.reloadQuality != null) return setQuality(r.reloadQuality === 'auto' ? 'auto' : Number(r.reloadQuality));
+      if (r.reloadAudio != null) return setAudio(r.reloadAudio);
       if (r.nextId) return void location.replace(`#/watch/${r.nextId}`);
       if (r.prevId) return void location.replace(`#/watch/${r.prevId}`);
       exit();
@@ -451,7 +453,7 @@ export async function mount(root, { id, goBack }) {
     const subPref = store.get('rflix.sub', null);
     window.RflixNative.play(JSON.stringify({
       ...info,
-      id,
+      id, quality: S.quality,
       nextId: info.next?.id || '', prevId: info.prev?.id || '',
       audioLang: store.get('rflix.audio', '') || '',
       subLang: subPref === 'off' ? 'off' : subPref || '',

@@ -367,6 +367,8 @@ public class MainActivity extends Activity {
                 if (data.hasExtra("nextId")) o.put("nextId", data.getStringExtra("nextId"));
                 if (data.hasExtra("prevId")) o.put("prevId", data.getStringExtra("prevId"));
                 if (data.hasExtra("error")) o.put("error", data.getStringExtra("error"));
+                if (data.hasExtra("reloadQuality")) o.put("reloadQuality", data.getStringExtra("reloadQuality"));
+                if (data.hasExtra("reloadAudio")) o.put("reloadAudio", data.getIntExtra("reloadAudio", 0));
             }
             web.evaluateJavascript("window.__rflixNativeDone && window.__rflixNativeDone(" + o + ")", null);
         } catch (Exception ignored) { }

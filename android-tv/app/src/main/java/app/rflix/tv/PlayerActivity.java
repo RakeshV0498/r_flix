@@ -11,6 +11,7 @@ import android.view.KeyEvent;
 import android.view.View;
 import android.view.WindowManager;
 import android.webkit.CookieManager;
+import android.app.AlertDialog;
 import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
@@ -22,7 +23,9 @@ import androidx.media3.common.MediaItem;
 import androidx.media3.common.MimeTypes;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
+import androidx.media3.common.TrackSelectionOverride;
 import androidx.media3.common.TrackSelectionParameters;
+import androidx.media3.common.Format;
 import androidx.media3.common.Tracks;
 import androidx.media3.datasource.DefaultHttpDataSource;
 import androidx.media3.exoplayer.DefaultRenderersFactory;
@@ -103,6 +106,9 @@ public class PlayerActivity extends Activity {
         view.setShowShuffleButton(false);
         view.setControllerAutoShow(true);
         root.addView(view, new FrameLayout.LayoutParams(-1, -1));
+        // The gear in the control bar (and the remote's Menu key) opens Audio / Subtitles / Speed / Quality.
+        View gear = view.findViewById(androidx.media3.ui.R.id.exo_settings);
+        if (gear != null) { gear.setVisibility(View.VISIBLE); gear.setOnClickListener(v -> openSettings()); }
 
         // Title, top left, shown together with the controls.
         LinearLayout top = new LinearLayout(this);
@@ -305,6 +311,11 @@ public class PlayerActivity extends Activity {
     @Override
     public boolean dispatchKeyEvent(KeyEvent e) {
         int k = e.getKeyCode();
+        if (e.getAction() == KeyEvent.ACTION_DOWN && (k == KeyEvent.KEYCODE_MENU || k == KeyEvent.KEYCODE_SETTINGS
+            || k == KeyEvent.KEYCODE_CAPTIONS || k == KeyEvent.KEYCODE_TV_AUDIO_DESCRIPTION)) {
+            openSettings();
+            return true;
+        }
         if (e.getAction() == KeyEvent.ACTION_DOWN && skipBtn.getVisibility() == View.VISIBLE && !controllerShown
             && (k == KeyEvent.KEYCODE_DPAD_CENTER || k == KeyEvent.KEYCODE_ENTER)) {
             skipSegment();
@@ -317,6 +328,155 @@ public class PlayerActivity extends Activity {
         if (view.dispatchKeyEvent(e)) return true;
         return super.dispatchKeyEvent(e);
     }
+
+    // ---------------------------------------------------------------------------------------------- settings
+
+    private static final String[] SPEED_LABELS = {"0.5×", "0.75×", "Normal", "1.25×", "1.5×", "2×"};
+    private static final float[] SPEEDS = {0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f};
+    private static final String[] QUALITY_LABELS = {"Auto (best)", "4K / 40 Mbps", "1080p / 16 Mbps", "720p / 6 Mbps", "480p / 2.5 Mbps"};
+    private static final String[] QUALITY_VALUES = {"auto", "40", "16", "6", "2.5"};
+
+    private AlertDialog dialog;
+
+    private void openSettings() {
+        if (exo == null || finished) return;
+        if (dialog != null && dialog.isShowing()) return;
+        view.hideController();
+        String[] items = {"Audio", "Subtitles", "Speed  (" + speedLabel() + ")", "Quality  (" + qualityLabel() + ")", "Info"};
+        dialog = new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle("Settings")
+            .setItems(items, (d, i) -> {
+                if (i == 0) pickAudio();
+                else if (i == 1) pickSubtitles();
+                else if (i == 2) pickSpeed();
+                else if (i == 3) pickQuality();
+                else showInfo();
+            })
+            .create();
+        dialog.show();
+    }
+
+    private String speedLabel() {
+        float sp = exo.getPlaybackParameters().speed;
+        for (int i = 0; i < SPEEDS.length; i++) if (Math.abs(SPEEDS[i] - sp) < 0.01f) return SPEED_LABELS[i];
+        return sp + "×";
+    }
+
+    private String qualityLabel() {
+        String q = info.optString("quality", "auto");
+        for (int i = 0; i < QUALITY_VALUES.length; i++) if (QUALITY_VALUES[i].equals(q)) return QUALITY_LABELS[i];
+        return q;
+    }
+
+    private void pickSpeed() {
+        int cur = 2;
+        for (int i = 0; i < SPEEDS.length; i++) if (SPEEDS[i] == exo.getPlaybackParameters().speed) cur = i;
+        show("Speed", SPEED_LABELS, cur, i -> exo.setPlaybackSpeed(SPEEDS[i]));
+    }
+
+    private void pickQuality() {
+        String q = info.optString("quality", "auto");
+        int cur = 0;
+        for (int i = 0; i < QUALITY_VALUES.length; i++) if (QUALITY_VALUES[i].equals(q)) cur = i;
+        // Quality is chosen by the server (it converts the stream), so the web app reloads at the same spot.
+        show("Quality", QUALITY_LABELS, cur, i -> {
+            if (i == (int) cur0(q)) return;
+            reload("reloadQuality", QUALITY_VALUES[i]);
+        });
+    }
+
+    private int cur0(String q) {
+        for (int i = 0; i < QUALITY_VALUES.length; i++) if (QUALITY_VALUES[i].equals(q)) return i;
+        return 0;
+    }
+
+    private void pickAudio() {
+        List<Tracks.Group> groups = new ArrayList<>();
+        List<String> labels = new ArrayList<>();
+        int cur = 0;
+        for (Tracks.Group g : exo.getCurrentTracks().getGroups()) {
+            if (g.getType() != C.TRACK_TYPE_AUDIO || !g.isSupported()) continue;
+            if (g.isSelected()) cur = groups.size();
+            groups.add(g);
+            labels.add(trackLabel(g.getTrackFormat(0), groups.size()));
+        }
+        if (groups.size() > 1) {
+            show("Audio", labels.toArray(new String[0]), cur, i -> exo.setTrackSelectionParameters(
+                exo.getTrackSelectionParameters().buildUpon()
+                    .setOverrideForType(new TrackSelectionOverride(groups.get(i).getMediaTrackGroup(), 0)).build()));
+            return;
+        }
+        // One audio track in this stream (a converted one carries just the chosen language): the server lists the file's tracks.
+        JSONArray tr = info.optJSONArray("audioTracks");
+        if (tr == null || tr.length() < 2) { toast("Only one audio track"); return; }
+        String[] names = new String[tr.length()];
+        int sel = 0;
+        for (int i = 0; i < tr.length(); i++) {
+            JSONObject t = tr.optJSONObject(i);
+            names[i] = t.optString("label", "Track " + (i + 1));
+            if (t.optInt("index") == info.optInt("audioIndex", -1)) sel = i;
+        }
+        show("Audio", names, sel, i -> reloadInt("reloadAudio", tr.optJSONObject(i).optInt("index")));
+    }
+
+    private void pickSubtitles() {
+        List<Tracks.Group> groups = new ArrayList<>();
+        List<String> labels = new ArrayList<>();
+        labels.add("Off");
+        int cur = exo.getTrackSelectionParameters().disabledTrackTypes.contains(C.TRACK_TYPE_TEXT) ? 0 : -1;
+        for (Tracks.Group g : exo.getCurrentTracks().getGroups()) {
+            if (g.getType() != C.TRACK_TYPE_TEXT || !g.isSupported()) continue;
+            if (g.isSelected() && cur != 0) cur = groups.size() + 1;
+            groups.add(g);
+            labels.add(trackLabel(g.getTrackFormat(0), groups.size()));
+        }
+        if (groups.isEmpty()) { toast("No subtitles for this title"); return; }
+        show("Subtitles", labels.toArray(new String[0]), Math.max(cur, 0), i -> {
+            TrackSelectionParameters.Builder b = exo.getTrackSelectionParameters().buildUpon();
+            if (i == 0) b.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true);
+            else b.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                  .setOverrideForType(new TrackSelectionOverride(groups.get(i - 1).getMediaTrackGroup(), 0));
+            exo.setTrackSelectionParameters(b.build());
+        });
+    }
+
+    private static String trackLabel(Format f, int n) {
+        StringBuilder sb = new StringBuilder();
+        String name = f.label != null ? f.label : (f.language != null && !"und".equals(f.language) ? new java.util.Locale(f.language).getDisplayLanguage() : "Track " + n);
+        sb.append(name);
+        if (f.channelCount > 0) sb.append("  ·  ").append(f.channelCount > 5 ? "5.1" : f.channelCount == 2 ? "stereo" : f.channelCount + "ch");
+        if (f.sampleMimeType != null) {
+            String m = f.sampleMimeType;
+            sb.append("  ").append(m.contains("eac3") ? "E-AC3" : m.contains("ac3") ? "AC3" : m.contains("true-hd") ? "TrueHD" : m.contains("dts") ? "DTS" : m.contains("mp4a") ? "AAC" : "");
+        }
+        return sb.toString().trim();
+    }
+
+    private void showInfo() {
+        StringBuilder sb = new StringBuilder();
+        sb.append(info.optString("playMethod")).append(" · ").append(info.optString("mode")).append('\n');
+        Format v = exo.getVideoFormat(), a = exo.getAudioFormat();
+        if (v != null) sb.append("Video: ").append(v.sampleMimeType).append(' ').append(v.width).append('x').append(v.height).append('\n');
+        if (a != null) sb.append("Audio: ").append(a.sampleMimeType).append(' ').append(a.channelCount).append("ch\n");
+        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle("Playback info").setMessage(sb.toString()).setPositiveButton("OK", null).show();
+    }
+
+    private interface Pick { void on(int i); }
+
+    private void show(String title, String[] labels, int checked, Pick pick) {
+        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle(title)
+            .setSingleChoiceItems(labels, checked, (d, i) -> { d.dismiss(); pick.on(i); })
+            .show();
+    }
+
+    private void toast(String m) { android.widget.Toast.makeText(this, m, android.widget.Toast.LENGTH_SHORT).show(); }
+
+    private String reloadKey, reloadStr;
+    private int reloadInt;
+
+    private void reload(String key, String value) { reloadKey = key; reloadStr = value; finishWith(false, null, null, null); }
+    private void reloadInt(String key, int value) { reloadKey = key; reloadInt = value; reloadStr = null; finishWith(false, null, null, null); }
 
     @Override
     public void onBackPressed() {
@@ -379,6 +539,7 @@ public class PlayerActivity extends Activity {
         if (next != null && !next.isEmpty()) r.putExtra("nextId", next);
         if (prev != null && !prev.isEmpty()) r.putExtra("prevId", prev);
         if (error != null) r.putExtra("error", error);
+        if (reloadKey != null) { if (reloadStr != null) r.putExtra(reloadKey, reloadStr); else r.putExtra(reloadKey, reloadInt); }
         setResult(RESULT_OK, r);
         // Give the stop report a moment to leave before the process is idle again.
         net.shutdown();
