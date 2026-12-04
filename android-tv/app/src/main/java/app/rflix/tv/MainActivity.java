@@ -49,8 +49,8 @@ public class MainActivity extends Activity {
         setupWebView();
         setupErrorView();
 
-        baseUrl = BuildConfig.RFLIX_URL;
-        if (baseUrl.isEmpty()) baseUrl = prefs().getString(KEY_URL, "");
+        baseUrl = prefs().getString(KEY_URL, "");   // an address typed on the TV wins
+        if (baseUrl.isEmpty()) baseUrl = BuildConfig.RFLIX_URL;
         if (baseUrl.isEmpty()) askForUrl(); else web.loadUrl(baseUrl);
         if (b != null) web.restoreState(b);
     }
