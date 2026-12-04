@@ -198,3 +198,11 @@ test('proxy allow-list: media for one item in any Jellyfin naming, nothing else'
   for (const p of ok) assert.ok(isAllowedMediaPath(p), `should allow ${p}`);
   for (const p of bad) assert.ok(!isAllowedMediaPath(p), `should block ${p}`);
 });
+
+test('regression: the transcode URL Jellyfin 12.4.0 really hands out (dashed item id) is allowed', async () => {
+  // Captured from a real server: ".../videos/00f04658-d11b-e242-8450-ae23f5c57e81/master.m3u8" (HEVC 10-bit mkv -> HLS).
+  // The proxy used to reject it ("Path not allowed") because it only accepted ids without dashes.
+  const { isAllowedMediaPath } = await import('../src/proxy.js');
+  const id = '00f04658-d11b-e242-8450-ae23f5c57e81';
+  for (const p of [`/videos/${id}/master.m3u8`, `/videos/${id}/main.m3u8`, `/videos/${id}/hls1/main/0.ts`]) assert.ok(isAllowedMediaPath(p), p);
+});
