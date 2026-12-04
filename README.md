@@ -89,7 +89,7 @@ Everyone can change their own display name and password under **My account**.
 | Video start timeout | `90` s | How long to wait for a server to *start* a video (a transcode beginning, a cold disk, a remote mount). A slow answer never marks a server offline; only the periodic health check does |
 | Match duplicates by title + year | on | For items with no TMDB/IMDb/TVDB id |
 | Maximum bitrate | `12` Mbit/s | All video is relayed through r_flix's network port; keep it within what that can carry |
-| Allow HEVC | off | Turn on if your browsers/TVs decode H.265 (Safari, most smart TVs) |
+| Allow HEVC | off | Turn on if your browsers/TVs decode H.265 (Safari, most smart TVs, most recent phones). **Strongly recommended with a small Jellyfin server (a Raspberry Pi) and anime or other HEVC files:** Jellyfin then copies the video instead of re-encoding it, so the server does almost no work. Devices that cannot decode HEVC will not play those files |
 | Direct-play audio | `aac,mp3,opus,flac` | Audio codecs your devices can play inside MP4 |
 | Always transcode | off | Debugging only |
 
@@ -215,6 +215,14 @@ When a video won't play, r_flix now says why on the player, and writes the detai
 | "… is taking too long to respond" / "took too long to start the video" | The server is slow to start the stream (a transcode starting on a small machine, a cold or remote disk). Raise **Admin → Settings → Video start timeout**, or lower the maximum bitrate so Jellyfin has less to transcode. |
 | "The server answered with an error (500)" | Jellyfin couldn't read or transcode the file: check its own log and that the media drive/mount is available. |
 | "The server sent the video, but this browser could not play its format" | The browser couldn't decode what Jellyfin produced. r_flix already asks Jellyfin for 8-bit video when it transcodes (10-bit H.264, common with anime, can't be decoded by phones). The message ends with hls.js's technical reason and the codecs announced; the `[play]` log line shows the source and the transcode target. Try **Always transcode** in Settings, or allow HEVC if your device supports it. |
+
+### Small Jellyfin servers, anime and HEVC
+
+A Raspberry Pi cannot convert 1080p or 10-bit HEVC to H.264 anywhere near real time. When a browser can't play the original file, Jellyfin has to do exactly that, and the result is a video that never starts, stutters, or fails with `hls mediaError` / `bufferAppendError` / `fragLoadError`. Anime releases are very often HEVC 10-bit, so they hit this first.
+
+The fix is **Admin → Settings → Allow HEVC** (on). Jellyfin then streams the HEVC video as it is and your phone, TV or browser decodes it. This was the fix on the reference setup (a Pi 4 running Jellyfin). The catch: every device that watches has to be able to decode HEVC. If one can't, turn the setting off for them (it is global), or convert those files once to 8-bit H.264 MP4 on a faster computer (HandBrake or ffmpeg), after which they play directly everywhere with no transcoding.
+
+When HEVC is not allowed, r_flix asks Jellyfin for 8-bit output on transcodes, because 10-bit H.264 can't be decoded by phones.
 
 ## Limitations
 
