@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- HTTPS (Tailscale) is the normal case. Plain HTTP is allowed too so a LAN address like
+     http://192.168.1.50:8080 works as a fallback. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>
