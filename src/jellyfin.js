@@ -417,6 +417,22 @@ export class JellyfinServer extends EventEmitter {
   }
 
   /**
+   * Mark an item (movie, episode, or a whole series/season: Jellyfin cascades) watched or unwatched.
+   * Unwatching also clears the resume position.
+   */
+  async setPlayed(id, played, userId) {
+    userId ||= await this.userId();
+    await this.jsonCompat(
+      'played',
+      [
+        { path: `/UserPlayedItems/${id}`, query: { userId } },
+        { path: `/Users/${userId}/PlayedItems/${id}` },
+      ],
+      { method: played ? 'POST' : 'DELETE' },
+    );
+  }
+
+  /**
    * Watch state of specific items for one user (one request per chunk of ids). Used to overlay
    * each person's own played/progress markers on the shared catalogue.
    * @returns {Promise<Map<string, object>>} jellyfin id -> UserData

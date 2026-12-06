@@ -323,6 +323,14 @@ export function createApp({ dataDir, trustProxy = false, legacy = { servers: [],
     res.json(await playback.prepare(req.params.uid, req.user, { exclude, start, forceTranscode: req.query.transcode === '1', caps: parseCaps(req.query.caps), quality: Number(req.query.quality) > 0 ? Number(req.query.quality) : undefined, audio: req.query.audio !== undefined && /^\d{1,3}$/.test(String(req.query.audio)) ? Number(req.query.audio) : undefined }));
   }));
 
+  // Mark movies, series, seasons (a list of episodes) or single episodes watched / unwatched.
+  api.post('/watched', wrap(async (req, res) => {
+    const { uids, watched } = req.body || {};
+    const ok = Array.isArray(uids) && uids.length > 0 && uids.length <= 200 && uids.every((u) => typeof u === 'string' && decodeUid(u)) && typeof watched === 'boolean';
+    if (!ok) throw new HttpError(400, 'Bad request');
+    res.json(await playback.setWatched(req.user, uids, watched));
+  }));
+
   api.post('/progress', wrap(async (req, res) => {
     const b = req.body || {};
     const ok =

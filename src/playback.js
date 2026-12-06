@@ -397,4 +397,45 @@ export class Playback {
       if (playMethod === 'Transcode') srv.stopTranscode(playSessionId).catch(() => {});
     }
   }
+
+  /**
+   * Mark titles watched/unwatched for this person on every reachable server that has them.
+   * @param {string[]} uids  movies, series or episodes (a series cascades to its episodes on Jellyfin)
+   * @returns {Promise<{done:number}>} how many of the titles were written on at least one server
+   */
+  async setWatched(user, uids, watched) {
+    const jobs = [];
+    for (const uid of uids) {
+      const variants = (decodeUid(uid) || []).filter((v) => this.reg.get(v.s) && this.reg.get(v.s).online !== false);
+      if (!variants.length) throw new HttpError(409, 'The server holding this title is offline right now');
+      jobs.push({ variants });
+    }
+    let done = 0;
+    const wrote = []; // [slot, id] pairs written for the shared default user
+    // A few at a time: a whole season is dozens of requests and the Pi (and the servers) are small.
+    for (let i = 0; i < jobs.length; i += 4) {
+      const results = await Promise.all(
+        jobs.slice(i, i + 4).map(async ({ variants }) => {
+          const r = await Promise.allSettled(
+            variants.map(async (v) => {
+              await this.reg.get(v.s).setPlayed(v.id, watched, this.jf(user, v.s));
+              if (!this.jf(user, v.s)) wrote.push(v);
+            }),
+          );
+          return r.some((x) => x.status === 'fulfilled');
+        }),
+      );
+      done += results.filter(Boolean).length;
+    }
+    if (!done) throw new HttpError(502, 'Could not update the watch status. Is the server reachable?');
+    // People without their own Jellyfin account see the library cache's (default user's) state: update it now.
+    for (const v of wrote) {
+      const item = this.catalogue.byServerId.get(`${v.s}:${v.id}`)?.variants.find((x) => x.s === v.s && x.id === v.id)?.item;
+      if (item) item.ud = { ...item.ud, played: watched, pos: 0, last: Date.now(), ...(watched ? {} : { unplayed: null }) };
+    }
+    this.catalogue.epCache.clear(); // episode ticks are stale now
+    this.catalogue.recommender.cache.clear(); // so is the recommendation history
+    this.catalogue.recommender.trendCache.clear();
+    return { done };
+  }
 }

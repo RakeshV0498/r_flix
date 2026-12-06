@@ -257,6 +257,22 @@ export function createMockJellyfin(o) {
     userData.set(key, { ...(userData.get(key) || {}), ...req.body });
     res.status(204).end();
   };
+  // Mark played / unplayed. A series cascades to its episodes, as on real Jellyfin.
+  const setPlayed = (played) => (req, res) => {
+    const id = req.params.id;
+    const it = items.get(id);
+    if (!it) return res.status(404).end();
+    const targets = it.Type === 'Series' ? [...items.values()].filter((i) => i.SeriesId === id) : [it];
+    for (const t of targets) {
+      const key = `${actor(req)}:${t.Id}`;
+      userData.set(key, played ? { ...(userData.get(key) || {}), Played: true, PlaybackPositionTicks: 0, LastPlayedDate: new Date().toISOString() } : { Played: false, PlaybackPositionTicks: 0 });
+    }
+    res.json({ Played: played });
+  };
+  app.post('/UserPlayedItems/:id', o.legacyOnly ? (req, res) => res.status(404).end() : setPlayed(true));
+  app.delete('/UserPlayedItems/:id', o.legacyOnly ? (req, res) => res.status(404).end() : setPlayed(false));
+  app.post('/Users/:uid/PlayedItems/:id', setPlayed(true));
+  app.delete('/Users/:uid/PlayedItems/:id', setPlayed(false));
   app.post('/UserItems/:id/UserData', saveUserData);
   app.post('/Users/:uid/Items/:id/UserData', saveUserData);
 

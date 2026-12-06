@@ -1,6 +1,6 @@
 /** Title page: details, play/resume, and (for series) seasons + episodes. */
 import { h, fmtRuntime, fmtTime } from './util.js';
-import { get, put, del, img } from './api.js';
+import { get, put, del, img, post } from './api.js';
 import { metaLine } from './home.js';
 import { icon } from './icons.js';
 import { row } from './cards.js';
@@ -12,7 +12,7 @@ export function pickEpisode(flat) {
   return { ep: next || flat[0], resuming: !!resume, rewatch: !next };
 }
 
-export async function mount(root, { id, query }) {
+export async function mount(root, { id, query, season }) {
   root.replaceChildren(h('div', { 'aria-busy': 'true' }, h('div', { class: 'skel skel-hero' })));
   let d;
   try {
@@ -48,6 +48,14 @@ export async function mount(root, { id, query }) {
     }
   }
 
+  // After a watched/unwatched change, rebuild the page in place (same scroll position, same season).
+  let shownSeason = season;
+  const again = async () => {
+    const y = scrollY;
+    await mount(root, { id, query: new URLSearchParams(), season: shownSeason });
+    scrollTo(0, y);
+  };
+
   const backdrop = h('img', { class: 'hero-img', src: img(id, 'Backdrop', 1280), alt: '' });
   backdrop.addEventListener('error', () => backdrop.remove());
   const poster = h('img', { src: img(id, 'Primary', 400), alt: '' });
@@ -79,6 +87,7 @@ export async function mount(root, { id, query }) {
         h('div', { class: 'actions' },
           canPlay ? h('a', { class: 'btn primary', href: playHref, 'data-autofocus': '' }, icon('play'), playLabel) : h('button', { class: 'btn', disabled: true }, 'Unavailable'),
           listButton(id, d.inList),
+          canPlay ? watchedButton([id], d.type === 'Series' ? flatAll(seasons).length > 0 && flatAll(seasons).every((e) => e.played) : d.played, again) : null,
           h('a', { class: 'btn', href: '#/', onclick: (e) => { e.preventDefault(); history.back(); } }, icon('back'), 'Back')),
         d.available ? null : h('p', { class: 'notice' }, 'The server holding this title is offline right now.'),
         ...facts,
@@ -93,17 +102,20 @@ export async function mount(root, { id, query }) {
     const pills = h('div', { class: 'pills', role: 'group', 'aria-label': 'Seasons' });
     const heading = h('h2', null, 'Episodes');
     const flat = seasons.flatMap((s) => s.episodes);
-    let current = pickEpisode(flat).ep?.season ?? seasons[0].number;
+    let current = season ?? pickEpisode(flat).ep?.season ?? seasons[0].number;
     if (!seasons.some((s) => s.number === current)) current = seasons[0].number;
 
     const draw = () => {
       pills.replaceChildren(
-        ...seasons.map((s) => h('button', { class: 'pill-btn', 'aria-pressed': String(s.number === current), onclick: () => { current = s.number; draw(); } }, s.name)),
+        ...seasons.map((s) => h('button', { class: 'pill-btn', 'aria-pressed': String(s.number === current), onclick: () => { current = s.number; shownSeason = current; draw(); } }, s.name)),
       );
       const season = seasons.find((s) => s.number === current);
-      list.replaceChildren(...season.episodes.map(episode));
+      list.replaceChildren(...season.episodes.map((e) => episode(e, again)));
+      seasonMark.replaceChildren(watchedButton(season.episodes.map((e) => e.id), season.episodes.every((e) => e.played), again, { small: true, noun: 'season' }));
     };
-    parts.push(h('section', { class: 'episodes' }, heading, pills, list));
+    const seasonMark = h('div', { class: 'season-mark' });
+    shownSeason = current;
+    parts.push(h('section', { class: 'episodes' }, h('div', { class: 'ep-top' }, heading, seasonMark), pills, list));
     draw();
   }
   root.replaceChildren(...parts);
@@ -142,7 +154,7 @@ function listButton(id, initial) {
   return b;
 }
 
-function episode(e) {
+function episode(e, again) {
   const pic = h('img', { src: img(e.id, 'Primary', 400), alt: '', loading: 'lazy', decoding: 'async' });
   pic.addEventListener('error', () => pic.remove());
   const thumb = h('div', { class: 'ep-thumb' }, pic);
@@ -151,13 +163,55 @@ function episode(e) {
     fill.style.width = `${Math.max(2, e.progress)}%`;
     thumb.append(h('div', { class: 'bar' }, fill));
   }
-  return h(
+  const link = h(
     'a',
     { class: `ep${e.available ? '' : ' unavailable'}`, href: `#/watch/${e.id}` },
     h('div', { class: 'ep-n' }, e.number != null ? String(e.number) : '•'),
     thumb,
     h('div', null,
-      h('div', { class: 'ep-head' }, h('span', null, `${e.title}${e.played ? '  ✓' : ''}`), h('span', null, fmtRuntime(e.runtime))),
+      h('div', { class: 'ep-head' }, h('span', null, e.title), h('span', null, fmtRuntime(e.runtime))),
       h('div', { class: 'ep-overview' }, e.overview)),
   );
+  return h('div', { class: 'ep-row' }, link, watchedButton([e.id], e.played, again, { round: true, noun: 'episode' }));
 }
+
+/**
+ * "Mark as watched / unwatched" toggle for one or more titles (a series cascades to its episodes on
+ * Jellyfin). Saves for the signed-in person only, on every server that has the title.
+ */
+function watchedButton(uids, initial, after, { round = false, small = false, noun = '' } = {}) {
+  let on = !!initial;
+  const label = h('span', null);
+  const b = h('button', { class: `btn mark${round ? ' round' : ''}${small ? ' small' : ''}${on ? ' on' : ''}`, type: 'button' }, round ? null : label);
+  const draw = () => {
+    b.querySelector('svg')?.remove();
+    b.prepend(icon('check'));
+    const text = `Mark ${noun ? `${noun} ` : ''}as ${on ? 'unwatched' : 'watched'}`;
+    label.textContent = text;
+    b.title = text;
+    b.setAttribute('aria-label', text);
+    b.setAttribute('aria-pressed', String(on));
+    b.classList.toggle('on', on);
+  };
+  draw();
+  b.addEventListener('click', async (ev) => {
+    ev.preventDefault();
+    ev.stopPropagation();
+    b.disabled = true;
+    try {
+      await post('/api/watched', { uids, watched: !on });
+      on = !on;
+      draw();
+      b.disabled = false;
+      await after?.();
+    } catch (err) {
+      label.textContent = round ? '' : 'Could not update';
+      b.title = err.message;
+      b.disabled = false;
+      setTimeout(draw, 2500);
+    }
+  });
+  return b;
+}
+
+const flatAll = (seasons) => seasons.flatMap((s) => s.episodes);

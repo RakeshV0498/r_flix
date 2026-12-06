@@ -565,3 +565,13 @@ input[type="text"]:focus, input[type="password"]:focus, input[type="url"]:focus,
 @media (max-width: 720px) {
   .nav-links a { padding: 0.4rem 0.55rem; font-size: 0.6rem; }
 }
+
+/* ---- mark as watched */
+.ep-top { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; margin-bottom: 0.6rem; }
+.ep-top h2 { margin-bottom: 0; }
+.btn.mark.on { background: var(--grad); border-color: transparent; color: #fff; }
+.btn.small { padding: 0.45rem 0.9rem; font-size: 0.85rem; }
+.ep-row { position: relative; }
+.btn.mark.round { position: absolute; right: 0.9rem; bottom: 0.9rem; width: 2.2rem; height: 2.2rem; padding: 0; border-radius: 50%; justify-content: center; z-index: 2; }
+.btn.mark.round svg { width: 1.05rem; height: 1.05rem; margin: 0; }
+.ep-row .ep-overview { padding-right: 2.8rem; }
