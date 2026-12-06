@@ -125,10 +125,12 @@ export async function mount(root) {
 
   const onStatus = () => load(false);
   addEventListener('statuschange', onStatus);
+  addEventListener('rflix:refresh', onStatus); // a card was marked watched/unwatched
   await load(true);
   return () => {
     alive = false;
     hero?.stop();
     removeEventListener('statuschange', onStatus);
+    removeEventListener('rflix:refresh', onStatus);
   };
 }

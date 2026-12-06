@@ -1,6 +1,7 @@
 /** Shared UI pieces: title cards, horizontally scrolling rows, grids and loading skeletons. */
 import { h } from './util.js';
-import { img, hrefFor } from './api.js';
+import { img, hrefFor, post } from './api.js';
+import { icon } from './icons.js';
 
 /** A stable hue (0-359) from a title, so a card without artwork still gets its own colour. */
 export function hueOf(text) {
@@ -26,7 +27,7 @@ export function card(item, kind, { play = false } = {}) {
   const thumb = h('div', { class: 'thumb' }, fallback, picture);
   if (item.progress != null) thumb.append(h('div', { class: 'bar' }, bar(item.progress)));
   if (!item.available) thumb.append(h('span', { class: 'chip off' }, 'Offline'));
-  else if (item.played && item.type !== 'Series') thumb.append(h('span', { class: 'chip done' }, '✓'));
+  if (item.available) thumb.append(markButton(item));
   // Shown on hover/focus: the rating and, for titles on several servers, which ones.
   const info = [item.rating ? h('span', { class: 'chip rate' }, `★ ${item.rating}`) : null, item.servers.length > 1 ? h('span', { class: 'chip srv' }, item.servers.join(' + ')) : null].filter(Boolean);
   if (info.length) thumb.append(h('div', { class: 'thumb-info' }, info));
@@ -42,6 +43,43 @@ export function card(item, kind, { play = false } = {}) {
     h('div', { class: 'card-title' }, item.title),
     item.subtitle ? h('div', { class: 'card-sub' }, item.subtitle) : item.year ? h('div', { class: 'card-sub' }, String(item.year)) : null,
   );
+}
+
+/**
+ * A small tick on the artwork: mark this title watched / unwatched without opening it. Touch screens always
+ * show it (there is no hover); it is left out of keyboard/remote focus order (the title page has the same option).
+ * The home page redraws afterwards so Continue Watching and Next Up update.
+ */
+function markButton(item) {
+  let on = !!item.played;
+  const b = h('button', { class: 'mark-btn', type: 'button', tabindex: '-1' });
+  const draw = () => {
+    b.replaceChildren(icon('check'));
+    const text = on ? 'Mark as unwatched' : 'Mark as watched';
+    b.title = text;
+    b.setAttribute('aria-label', text);
+    b.setAttribute('aria-pressed', String(on));
+    b.classList.toggle('on', on);
+  };
+  draw();
+  b.addEventListener('click', async (ev) => {
+    ev.preventDefault();
+    ev.stopPropagation(); // do not open the title
+    b.disabled = true;
+    try {
+      await post('/api/watched', { uids: [item.id], watched: !on });
+      on = !on;
+      item.played = on;
+      draw();
+      dispatchEvent(new CustomEvent('rflix:refresh'));
+    } catch (err) {
+      b.title = err.message;
+      b.classList.add('failed');
+      setTimeout(() => b.classList.remove('failed'), 2000);
+    }
+    b.disabled = false;
+  });
+  return b;
 }
 
 function bar(pct) {

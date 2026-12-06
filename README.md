@@ -204,7 +204,7 @@ Each person sees rows built from their own watch history (they need a linked Jel
 
 Everything is computed on the fly from Jellyfin's history and the merged catalogue (cached for a minute, trending for ten), so nothing extra is stored on the Pi. Rows with fewer than 4 titles are left out. People without a linked Jellyfin account share the server's default user, so they get no personal rows.
 
-**Mark as watched.** On a title page: **Mark as watched / unwatched** for a movie or a whole series, **Mark season as watched** above the episode list, and a round tick on every episode. It is saved for the signed-in person only, on every server that has the title (unwatching also clears the resume point), and feeds Next Up and the recommendations straight away.
+**Mark as watched.** On a title page: **Mark as watched / unwatched** for a movie or a whole series, **Mark season as watched** above the episode list, and a round tick on every episode. It is saved for the signed-in person only, on every server that has the title (unwatching also clears the resume point), and feeds Next Up and the recommendations straight away. Every poster card also has a small tick in its top-right corner (always visible on touch screens, on hover with a mouse) to do the same without opening the title.
 
 ## Using it
 
