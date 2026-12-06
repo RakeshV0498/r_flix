@@ -342,6 +342,17 @@ export class JellyfinServer extends EventEmitter {
     return r?.Items || [];
   }
 
+  /** What this user has finished watching, newest first (movies and episodes): input for recommendations. */
+  async history(userId, limit = 150) {
+    const r = await this.json('/Items', {
+      query: {
+        userId: userId || (await this.userId()), Recursive: true, Filters: 'IsPlayed', IncludeItemTypes: 'Movie,Episode',
+        SortBy: 'DatePlayed', SortOrder: 'Descending', Limit: limit, EnableTotalRecordCount: false,
+      },
+    });
+    return r?.Items || [];
+  }
+
   /** Full details for one item (cast, studios, ...), including this user's watch state. */
   async item(id, userId) {
     const r = await this.json('/Items', {

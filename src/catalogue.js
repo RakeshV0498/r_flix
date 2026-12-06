@@ -16,6 +16,7 @@
  */
 import { encodeUid, decodeUid, cleanId } from './ids.js';
 import { languageOf, categoryOf, CATEGORIES } from './classify.js';
+import { Recommender } from './recommend.js';
 
 const TICKS_PER_MIN = 600_000_000;
 const PAGE = 200; // small pages keep peak memory low on a 1 GB Pi
@@ -169,6 +170,7 @@ export class Catalogue {
     this.audioCache = new Map(); // "slot:seriesId" -> audio languages found from its first episode
     this.timer = null;
     this.queue = Promise.resolve(); // library loads run one at a time to keep memory low
+    this.recommender = new Recommender(this);
 
     // React to admin changes and server recoveries.
     registry.on('serverOnline', (slot) => this.loadServer(slot));
@@ -422,14 +424,19 @@ export class Catalogue {
 
     const featuredGroup = this.featuredGroup(byAdded);
     const carouselGroups = this.carouselGroups(byAdded);
-    const cont = await this.continueWatching(user);
+    const { cont, next, anime } = await this.watching(user);
+    const rec = await this.recommender.rows(user, { limit: 30 }).catch(() => []);
+    const recGroups = rec.flatMap((r) => r.groups);
     // One overlay request per server covers every card on the page.
-    const all = [...new Map([...defs.flatMap((d) => d[3]), ...(featuredGroup ? [featuredGroup] : []), ...carouselGroups].map((g) => [g.uid, g])).values()];
+    const all = [...new Map([...defs.flatMap((d) => d[3]), ...recGroups, ...(featuredGroup ? [featuredGroup] : []), ...carouselGroups].map((g) => [g.uid, g])).values()];
     const ov = await this.overlay(user, all);
     const toCard = (g) => this.card(g, ov?.get(g.uid));
 
     const rows = [];
     if (cont.length) rows.push({ id: 'continue', title: 'Continue Watching', kind: 'landscape', items: cont });
+    if (next.length) rows.push({ id: 'nextup', title: 'Next Up', kind: 'landscape', items: next });
+    if (anime.length) rows.push({ id: 'nextup-anime', title: 'Next Up · Anime', kind: 'landscape', items: anime });
+    for (const r of rec) rows.push({ id: r.id, title: r.title, kind: 'poster', items: r.groups.map(toCard) });
     for (const [id, title, kind, groups, extra] of defs) if (groups.length) rows.push({ id, title, kind, items: groups.map(toCard), ...extra });
     return { featured: featuredGroup ? toCard(featuredGroup) : null, carousel: carouselGroups.map(toCard), rows };
   }
@@ -468,10 +475,10 @@ export class Catalogue {
   }
 
   /**
-   * "Continue Watching" for one user: resume points + next-up episodes from every reachable
-   * server, merged so a title partly watched on both servers shows once.
+   * "Continue Watching" and "Next Up" for one user: resume points and next-up episodes from every
+   * reachable server, merged so a title partly watched on both servers shows once.
    */
-  async continueWatching(user, limit = 20) {
+  async watching(user, limit = 20) {
     await this.ensureLoaded();
     const per = await Promise.allSettled(
       this.reg.list().map(async (srv) => {
@@ -479,8 +486,8 @@ export class Catalogue {
         const jf = this.jfUser(user, srv.index);
         const [resume, next] = await Promise.allSettled([srv.resume(jf, limit), srv.nextUp(jf, limit)]);
         return [
-          ...(resume.value || []).map((it) => ({ srv, it, resume: true })),
-          ...(next.value || []).map((it) => ({ srv, it, resume: false })),
+          ...(resume.value || []).map((it, rank) => ({ srv, it, resume: true, rank })),
+          ...(next.value || []).map((it, rank) => ({ srv, it, resume: false, rank })),
         ];
       }),
     );
@@ -489,9 +496,9 @@ export class Catalogue {
     // Map each entry to a unified group/episode, collecting the fresh watch states.
     const merged = new Map(); // key -> { group, uds[], last, resume }
     await Promise.all(
-      entries.map(async ({ srv, it, resume }) => {
+      entries.map(async ({ srv, it, resume, rank }) => {
         const item = slim(it, srv.index);
-        let key, group;
+        let key, group, anime = false;
         if (item.type === 'Movie') {
           group = this.byServerId.get(`${srv.index}:${item.id}`);
           key = group?.uid;
@@ -501,13 +508,15 @@ export class Catalogue {
           const ep = eps?.byKey.get(`${item.season}:${item.number}`);
           group = ep?.group;
           key = ep?.group.uid;
+          anime = !!series && categoryOf(this.pick(series).item) === 'anime'; // same rule as the Anime tab
         }
         if (!group) {
           // Not (yet) in the catalogue, e.g. library not refreshed: show it as a lone variant.
           group = { type: item.type, variants: [{ s: srv.index, id: item.id, item }], uid: encodeUid([{ s: srv.index, id: item.id }]) };
           key = group.uid;
         }
-        const slot = merged.get(key) || { group, uds: [], last: 0, resume: false };
+        const slot = merged.get(key) || { group, uds: [], last: 0, resume: false, rank: rank ?? 0, anime };
+        slot.rank = Math.min(slot.rank, rank ?? 0);
         slot.uds.push(item.ud);
         slot.last = Math.max(slot.last, item.ud.last);
         slot.resume ||= resume;
@@ -515,15 +524,21 @@ export class Catalogue {
       }),
     );
 
-    // Resume points first (most recent first), then next-up episodes.
     // A series' next-up is dropped when one of its episodes is already resumable.
     const resumable = new Set();
     for (const slot of merged.values()) if (slot.resume) resumable.add(this.pick(slot.group).item.seriesId);
-    return [...merged.values()]
-      .filter((x) => x.resume || !resumable.has(this.pick(x.group).item.seriesId))
-      .sort((a, b) => Number(b.resume) - Number(a.resume) || b.last - a.last)
-      .slice(0, limit)
-      .map((x) => this.card(x.group, mergeUd(x.uds)));
+    const all = [...merged.values()];
+    const toCard = (x) => this.card(x.group, mergeUd(x.uds));
+    const next = all
+      .filter((x) => !x.resume && !resumable.has(this.pick(x.group).item.seriesId))
+      .sort((a, b) => a.rank - b.rank || b.last - a.last);
+    return {
+      // Resume points, most recently watched first.
+      cont: all.filter((x) => x.resume).sort((a, b) => b.last - a.last).slice(0, limit).map(toCard),
+      // Next episode of shows already started (anime listed separately), in the server's own order.
+      next: next.filter((x) => !x.anime).slice(0, limit).map(toCard),
+      anime: next.filter((x) => x.anime).slice(0, limit).map(toCard),
+    };
   }
 
   /** Browse grid with filter/sort/paging. `category`: movies | shows | cartoons | anime; `lang`: a language name. */

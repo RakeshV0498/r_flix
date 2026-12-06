@@ -190,6 +190,20 @@ The installed app opens full screen with its own icon. It only caches the page i
 - **Memory.** With a ~5,500-title library, measured RSS is ~85 MB idle, ~115 MB while serving a page of artwork (60 images, 20 in parallel), and ~130 MB peak (a sign-in briefly needs ~16 MB for password hashing). The Node heap is capped at 160 MB and the container at 256 MB. Typical home libraries are much smaller.
 - **SD card wear.** The database uses WAL with relaxed sync and is written only when you change something, sign in, or play (progress is saved on the Jellyfin side). Docker logs are size-capped.
 
+## Home page rows
+
+Each person sees rows built from their own watch history (they need a linked Jellyfin account, see the Admin page):
+
+| Row | What it shows |
+|---|---|
+| Continue Watching | Movies and episodes you stopped part-way, most recent first |
+| Next Up | The next episode of every show you have started. Anime has its own row, **Next Up · Anime** (any series with the genre "Anime") |
+| Because you watched … | Titles sharing genres with what you finished most recently |
+| Top picks for you | Unwatched titles scored by the genres you watch most, recent plays counting more |
+| Trending on r_flix | What other accounts here finished in the last 30 days that you have not watched. It never says who. Needs 4+ titles to appear |
+
+Everything is computed on the fly from Jellyfin's history and the merged catalogue (cached for a minute, trending for ten), so nothing extra is stored on the Pi. Rows with fewer than 4 titles are left out. People without a linked Jellyfin account share the server's default user, so they get no personal rows.
+
 ## Using it
 
 | Key | Browsing | Player |
