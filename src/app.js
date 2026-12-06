@@ -71,6 +71,7 @@ export function createApp({ dataDir, trustProxy = false, legacy = { servers: [],
   const reg = new ServerRegistry({ db, key, settings });
   const users = new Users(db);
   const catalogue = new Catalogue(reg, settings);
+  catalogue.recommender.allUsers = () => users.list().filter((u) => !u.disabled).map((u) => ({ ...u, map: users.mappings(u.id) }));
   const playback = new Playback(reg, catalogue, settings);
   const limiter = new LoginLimiter();
 

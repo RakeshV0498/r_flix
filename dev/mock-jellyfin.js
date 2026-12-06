@@ -160,6 +160,12 @@ export function createMockJellyfin(o) {
     if (req.query.Ids) {
       const ids = String(req.query.Ids).split(',');
       list = list.filter((i) => ids.includes(i.Id));
+    } else if (String(req.query.Filters || '').includes('IsPlayed')) {
+      // History: what this user finished, most recently played first.
+      const uid = actor(req);
+      const types = String(req.query.IncludeItemTypes || 'Movie,Episode').split(',');
+      list = list.filter((i) => types.includes(i.Type) && ud(uid, i.Id)?.Played);
+      list.sort((a, b) => String(ud(uid, b.Id).LastPlayedDate).localeCompare(String(ud(uid, a.Id).LastPlayedDate)));
     } else {
       const types = String(req.query.IncludeItemTypes || '').split(',');
       list = list.filter((i) => types.includes(i.Type));

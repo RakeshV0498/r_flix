@@ -74,7 +74,7 @@ export async function mount(root) {
     const frag = document.createDocumentFragment();
     if (data.featured) frag.append(hero(data.featured));
     const rows = h('div', { class: `rows${data.featured ? '' : ' no-hero'}` });
-    for (const r of data.rows) rows.append(row({ ...r, play: r.id === 'continue' }));
+    for (const r of data.rows) rows.append(row({ ...r, play: r.id === 'continue' || r.id.startsWith('nextup') }));
     if (!data.rows.length) rows.append(h('div', { class: 'page' }, h('p', { class: 'empty' }, 'No titles found yet. Is a Jellyfin server reachable and does the configured user have libraries?')));
     frag.append(rows);
     root.replaceChildren(frag);
