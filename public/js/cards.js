@@ -1,7 +1,6 @@
 /** Shared UI pieces: title cards, horizontally scrolling rows, grids and loading skeletons. */
 import { h } from './util.js';
-import { img, hrefFor, post } from './api.js';
-import { icon } from './icons.js';
+import { img, hrefFor } from './api.js';
 
 /** A stable hue (0-359) from a title, so a card without artwork still gets its own colour. */
 export function hueOf(text) {
@@ -14,9 +13,9 @@ export function hueOf(text) {
  * One title card.
  * @param {object} item  card JSON from the backend
  * @param {'poster'|'landscape'} kind
- * @param {{play?:boolean}} [opts] play: clicking a movie starts it (used by Continue Watching)
+ * @param {{play?:boolean, detail?:boolean}} [opts] play: clicking a movie starts it; detail: open the title page
  */
-export function card(item, kind, { play = false } = {}) {
+export function card(item, kind, { play = false, detail = false } = {}) {
   const src = kind === 'poster' ? img(item.id, 'Primary', 300) : img(item.id, item.type === 'Episode' ? 'Primary' : 'Landscape', 600);
   const picture = h('img', { src, alt: '', loading: 'lazy', decoding: 'async' });
   // No artwork? Drop the broken image and let the coloured title tile show through.
@@ -27,7 +26,7 @@ export function card(item, kind, { play = false } = {}) {
   const thumb = h('div', { class: 'thumb' }, fallback, picture);
   if (item.progress != null) thumb.append(h('div', { class: 'bar' }, bar(item.progress)));
   if (!item.available) thumb.append(h('span', { class: 'chip off' }, 'Offline'));
-  if (item.available) thumb.append(markButton(item));
+  else if (item.played && item.type !== 'Series') thumb.append(h('span', { class: 'chip done' }, '✓'));
   // Shown on hover/focus: the rating and, for titles on several servers, which ones.
   const info = [item.rating ? h('span', { class: 'chip rate' }, `★ ${item.rating}`) : null, item.servers.length > 1 ? h('span', { class: 'chip srv' }, item.servers.join(' + ')) : null].filter(Boolean);
   if (info.length) thumb.append(h('div', { class: 'thumb-info' }, info));
@@ -36,50 +35,14 @@ export function card(item, kind, { play = false } = {}) {
     'a',
     {
       class: `card ${kind}${item.available ? '' : ' unavailable'}`,
-      href: hrefFor(item, { play }),
+      // detail: open the title page (an episode opens its series, on the right season) instead of playing
+      href: detail ? (item.seriesId ? `#/title/${item.seriesId}?season=${item.season ?? ''}` : `#/title/${item.id}`) : hrefFor(item, { play }),
       title: [item.title, item.subtitle, item.year].filter(Boolean).join(' · '),
     },
     thumb,
     h('div', { class: 'card-title' }, item.title),
     item.subtitle ? h('div', { class: 'card-sub' }, item.subtitle) : item.year ? h('div', { class: 'card-sub' }, String(item.year)) : null,
   );
-}
-
-/**
- * A small tick on the artwork: mark this title watched / unwatched without opening it. Touch screens always
- * show it (there is no hover); it is left out of keyboard/remote focus order (the title page has the same option).
- * The home page redraws afterwards so Continue Watching and Next Up update.
- */
-function markButton(item) {
-  let on = !!item.played;
-  const b = h('button', { class: 'mark-btn', type: 'button', tabindex: '-1' });
-  const draw = () => {
-    b.replaceChildren(icon('check'));
-    const text = on ? 'Mark as unwatched' : 'Mark as watched';
-    b.title = text;
-    b.setAttribute('aria-label', text);
-    b.setAttribute('aria-pressed', String(on));
-    b.classList.toggle('on', on);
-  };
-  draw();
-  b.addEventListener('click', async (ev) => {
-    ev.preventDefault();
-    ev.stopPropagation(); // do not open the title
-    b.disabled = true;
-    try {
-      await post('/api/watched', { uids: [item.id], watched: !on });
-      on = !on;
-      item.played = on;
-      draw();
-      dispatchEvent(new CustomEvent('rflix:refresh'));
-    } catch (err) {
-      b.title = err.message;
-      b.classList.add('failed');
-      setTimeout(() => b.classList.remove('failed'), 2000);
-    }
-    b.disabled = false;
-  });
-  return b;
 }
 
 function bar(pct) {
@@ -89,8 +52,8 @@ function bar(pct) {
 }
 
 /** A titled, horizontally scrolling row with mouse arrows (keyboard/touch scroll natively). */
-export function row({ title, items, kind, more, play }) {
-  const track = h('div', { class: 'track' }, items.map((it) => card(it, kind, { play })));
+export function row({ title, items, kind, more, play, detail }) {
+  const track = h('div', { class: 'track' }, items.map((it) => card(it, kind, { play, detail })));
   const scrollBy = (dir) => track.scrollBy({ left: dir * track.clientWidth * 0.85, behavior: 'smooth' });
   return h(
     'section',

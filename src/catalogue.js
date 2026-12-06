@@ -368,6 +368,9 @@ export class Catalogue {
       type: m.type,
       title: isEp ? m.seriesName || m.name : m.name,
       subtitle: isEp ? `S${m.season ?? '?'}:E${m.number ?? '?'} · ${m.name}` : null,
+      // Episodes: the series page to open (and which season), e.g. from Continue Watching.
+      seriesId: isEp ? group.variants.map((x) => this.byServerId.get(`${x.s}:${x.item.seriesId}`)?.uid).find(Boolean) ?? null : null,
+      season: isEp ? m.season ?? null : null,
       year: m.year,
       rating: m.rating ? Math.round(m.rating * 10) / 10 : null,
       officialRating: m.officialRating,

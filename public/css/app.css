@@ -575,16 +575,3 @@ input[type="text"]:focus, input[type="password"]:focus, input[type="url"]:focus,
 .btn.mark.round { position: absolute; right: 0.9rem; bottom: 0.9rem; width: 2.2rem; height: 2.2rem; padding: 0; border-radius: 50%; justify-content: center; z-index: 2; }
 .btn.mark.round svg { width: 1.05rem; height: 1.05rem; margin: 0; }
 .ep-row .ep-overview { padding-right: 2.8rem; }
-
-/* ---- mark-as-watched tick on cards */
-.mark-btn {
-  position: absolute; z-index: 5; top: 0.5rem; right: 0.5rem; width: 2.1rem; height: 2.1rem; padding: 0; display: grid; place-items: center;
-  border-radius: 50%; border: 1px solid rgba(255, 255, 255, 0.35); background: rgba(10, 10, 18, 0.62); color: #fff; cursor: pointer;
-  opacity: 0; transition: opacity 0.2s, transform 0.2s var(--ease), background 0.2s;
-}
-.mark-btn svg { width: 1.05rem; height: 1.05rem; }
-.mark-btn.on { background: var(--grad); border-color: transparent; opacity: 1; }
-.mark-btn.failed { background: rgba(244, 63, 94, 0.8); opacity: 1; }
-.card:hover .mark-btn, .card:focus .mark-btn, .mark-btn:focus-visible { opacity: 1; }
-.mark-btn:hover { transform: scale(1.12); }
-@media (hover: none) { .mark-btn { opacity: 0.9; } } /* touch: no hover, so always show it */

@@ -49,6 +49,10 @@ test('marking watched feeds recommendations and Next Up (history cache is droppe
   const next = (await admin.get('/api/home')).body.rows.find((r) => r.id === 'nextup');
   assert.deepEqual(next?.items.map((i) => i.title), ['Shared Show']);
   assert.match(next.items[0].subtitle, /^S1:E2/);
+  // Episode cards say which series page (and season) to open, so Continue Watching can show the title page.
+  assert.equal(next.items[0].seriesId, show.id);
+  assert.equal(next.items[0].season, 1);
+  assert.equal(show.seriesId, null);
 });
 
 test('input is validated and sign-in is required', async () => {

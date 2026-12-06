@@ -102,7 +102,7 @@ export async function mount(root, { id, query, season }) {
     const pills = h('div', { class: 'pills', role: 'group', 'aria-label': 'Seasons' });
     const heading = h('h2', null, 'Episodes');
     const flat = seasons.flatMap((s) => s.episodes);
-    let current = season ?? pickEpisode(flat).ep?.season ?? seasons[0].number;
+    let current = season ?? (Number.isInteger(Number(query.get('season'))) && query.get('season') !== '' ? Number(query.get('season')) : undefined) ?? pickEpisode(flat).ep?.season ?? seasons[0].number;
     if (!seasons.some((s) => s.number === current)) current = seasons[0].number;
 
     const draw = () => {

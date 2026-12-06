@@ -196,7 +196,7 @@ Each person sees rows built from their own watch history (they need a linked Jel
 
 | Row | What it shows |
 |---|---|
-| Continue Watching | Movies and episodes you stopped part-way, most recent first |
+| Continue Watching | Movies and episodes you stopped part-way, most recent first. Tapping a card opens its title page (an episode opens its series, on that season), where you can resume, mark watched, and so on |
 | Next Up | The next episode of every show you have started. Anime has its own row, **Next Up · Anime** (any series with the genre "Anime") |
 | Because you watched … | Titles sharing genres with what you finished most recently |
 | Top picks for you | Unwatched titles scored by the genres you watch most, recent plays counting more |
@@ -204,7 +204,7 @@ Each person sees rows built from their own watch history (they need a linked Jel
 
 Everything is computed on the fly from Jellyfin's history and the merged catalogue (cached for a minute, trending for ten), so nothing extra is stored on the Pi. Rows with fewer than 4 titles are left out. People without a linked Jellyfin account share the server's default user, so they get no personal rows.
 
-**Mark as watched.** On a title page: **Mark as watched / unwatched** for a movie or a whole series, **Mark season as watched** above the episode list, and a round tick on every episode. It is saved for the signed-in person only, on every server that has the title (unwatching also clears the resume point), and feeds Next Up and the recommendations straight away. Every poster card also has a small tick in its top-right corner (always visible on touch screens, on hover with a mouse) to do the same without opening the title.
+**Mark as watched.** On a title page: **Mark as watched / unwatched** for a movie or a whole series, **Mark season as watched** above the episode list, and a round tick on every episode. It is saved for the signed-in person only, on every server that has the title (unwatching also clears the resume point), and feeds Next Up and the recommendations straight away.
 
 ## Using it
 

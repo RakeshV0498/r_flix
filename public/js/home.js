@@ -117,7 +117,7 @@ export async function mount(root) {
     const slides = data.carousel?.length ? data.carousel : data.featured ? [data.featured] : [];
     if (slides.length) { hero = carousel(slides); frag.append(hero.el); }
     const rows = h('div', { class: `rows${slides.length ? '' : ' no-hero'}` });
-    for (const r of data.rows) rows.append(row({ ...r, play: r.id === 'continue' || r.id.startsWith('nextup') }));
+    for (const r of data.rows) rows.append(row({ ...r, play: r.id.startsWith('nextup'), detail: r.id === 'continue' }));
     if (!data.rows.length) rows.append(h('div', { class: 'page' }, h('p', { class: 'empty' }, 'No titles found yet. Is a Jellyfin server reachable and does the configured user have libraries?')));
     frag.append(rows);
     root.replaceChildren(frag);
@@ -125,12 +125,10 @@ export async function mount(root) {
 
   const onStatus = () => load(false);
   addEventListener('statuschange', onStatus);
-  addEventListener('rflix:refresh', onStatus); // a card was marked watched/unwatched
   await load(true);
   return () => {
     alive = false;
     hero?.stop();
     removeEventListener('statuschange', onStatus);
-    removeEventListener('rflix:refresh', onStatus);
   };
 }
