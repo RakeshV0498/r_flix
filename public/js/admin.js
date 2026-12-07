@@ -1,9 +1,11 @@
-/** Admin page shell: tabs for Servers, Users, Settings and Status. Each tab is its own module. */
+/** Admin page shell: tabs for Servers, Users, Watching, Reports, Settings and Status. Each tab is its own module. */
 import { h } from './util.js';
 
 const TABS = [
   ['servers', 'Servers', () => import('./admin-servers.js')],
   ['users', 'Users', () => import('./admin-users.js')],
+  ['watching', 'Watching', () => import('./admin-watching.js')],
+  ['reports', 'Reports', () => import('./admin-reports.js')],
   ['settings', 'Settings', () => import('./admin-settings.js')],
   ['status', 'Status', () => import('./admin-status.js')],
 ];

@@ -119,6 +119,7 @@ export class Playback {
   constructor(registry, catalogue, settings) {
     this.reg = registry;
     this.catalogue = catalogue;
+    this.now = new Map(); // key -> what a viewer is watching right now
     this.settings = settings;
     this.profile = deviceProfile(settings.values.playback);
     this.profiles = new Map(); // caps key -> profile
@@ -294,15 +295,15 @@ export class Playback {
       audioCodec: astream?.Codec || null,
       channels: astream?.Channels || null,
     };
-    const segments = (await srv.mediaSegments(v.id))
-      .map((s) => ({ type: String(s.Type || '').toLowerCase(), start: Math.floor((s.StartTicks || 0) / 1e7), end: Math.ceil((s.EndTicks || 0) / 1e7) }))
-      .filter((s) => ['intro', 'recap', 'outro', 'commercial', 'preview'].includes(s.type) && s.end > s.start)
-      .sort((a, b) => a.start - b.start);
+    const found = await srv.segmentsFor(v.id, this.jf(user, v.s));
+    const segments = found.segments;
+    console.log(`[play] skip markers for ${srv.name}: ${segments.length ? `${segments.map((x) => `${x.type} ${x.start}-${x.end}s`).join(', ')} (from ${found.source})` : `none (${found.note})`}`);
 
     const isEp = meta?.Type === 'Episode';
     const out = {
       source,
       segments,
+      segmentsFrom: found.source, // segments | chapters | plugin | none
       transcodeReasons: reasons ? decodeURIComponent(reasons).split(',').filter(Boolean) : [],
       maxMbps: Math.round(bitrate / 1e5) / 10,
       url,
@@ -356,12 +357,29 @@ export class Playback {
    * watch state stays separate and in sync across servers.
    * @param {import('./catalogue.js').UserCtx} user
    */
-  async report(user, { uid, event, positionSeconds, durationSeconds = 0, playSessionId, serverIndex, mediaSourceId, playMethod, paused = false }) {
+  async report(user, { uid, event, positionSeconds, durationSeconds = 0, playSessionId, serverIndex, mediaSourceId, playMethod, paused = false, title = '', subtitle = '' }) {
     const variants = decodeUid(uid);
     const playing = variants?.find((v) => v.s === serverIndex);
     const srv = this.reg.get(serverIndex);
     if (!playing || !srv) throw new HttpError(400, 'Bad playback report');
     const ticks = Math.round(positionSeconds * 1e7);
+
+    // Who is watching what right now (Admin > Watching). A "stop" removes the entry; a stream the admin asked to
+    // end is told so in the answer to its next progress report.
+    const key = `${user.id}:${playSessionId || uid}`;
+    let stopRequested = false;
+    if (event === 'stop') this.now.delete(key);
+    else {
+      const prev = this.now.get(key);
+      stopRequested = !!prev?.stopRequested;
+      this.now.set(key, {
+        key, userId: user.id, userName: user.displayName || user.username, uid,
+        title: String(title || '').slice(0, 120), subtitle: String(subtitle || '').slice(0, 120),
+        serverIndex, serverName: srv.name, playMethod: playMethod || 'DirectPlay', paused: !!paused,
+        positionSeconds, durationSeconds, since: prev?.since ?? Date.now(), seen: Date.now(), stopRequested, playSessionId,
+      });
+      while (this.now.size > 200) this.now.delete(this.now.keys().next().value);
+    }
 
     try {
       // Skipped when Jellyfin would attribute the session to a different account than the
@@ -392,10 +410,28 @@ export class Playback {
       );
     }
 
+    if (stopRequested) srv.stopTranscode(playSessionId).catch(() => {});
     if (event === 'stop') {
       this.catalogue.epCache.clear(); // episode progress bars are stale now
+      this.catalogue.rev++;
       if (playMethod === 'Transcode') srv.stopTranscode(playSessionId).catch(() => {});
     }
+    return { stop: stopRequested };
+  }
+
+  /** Streams reported in the last minute (a player reports every ~15 s), oldest first. */
+  watching() {
+    const cutoff = Date.now() - 60_000;
+    for (const [k, v] of this.now) if (v.seen < cutoff) this.now.delete(k);
+    return [...this.now.values()].sort((a, b) => a.since - b.since);
+  }
+
+  /** Ask a stream to end: its player is told on its next report. */
+  requestStop(key) {
+    const e = this.now.get(key);
+    if (!e) return false;
+    e.stopRequested = true;
+    return true;
   }
 
   /**
@@ -434,6 +470,7 @@ export class Playback {
       if (item) item.ud = { ...item.ud, played: watched, pos: 0, last: Date.now(), ...(watched ? {} : { unplayed: null }) };
     }
     this.catalogue.epCache.clear(); // episode ticks are stale now
+    this.catalogue.rev++;
     this.catalogue.recommender.cache.clear(); // so is the recommendation history
     this.catalogue.recommender.trendCache.clear();
     return { done };

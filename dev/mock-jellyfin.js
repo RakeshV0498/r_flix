@@ -75,7 +75,7 @@ export function createMockJellyfin(o) {
       Genres: t.genres || [], CommunityRating: t.rating ?? 7 + (n % 3) * 0.7, OfficialRating: 'PG-13', RunTimeTicks: t.type === 'Movie' ? RUNTIME : undefined,
       DateCreated: new Date(Date.now() - (t.added ?? n) * 86_400_000).toISOString(),
       ProviderIds: { ...(t.tmdb && { Tmdb: String(t.tmdb) }), ...(t.imdb && { Imdb: t.imdb }) },
-      ImageTags: { Primary: 'p' }, BackdropImageTags: ['b'], transcode: !!t.transcode,
+      ImageTags: { Primary: 'p' }, BackdropImageTags: ['b'], transcode: !!t.transcode, Chapters: t.chapters,
       // language / category hints, like real Jellyfin: movies list their streams, series do not (their episodes do)
       OriginalTitle: t.orig || t.name, Tags: t.tags || [], Path: t.path || `/media/${t.name}`, ProductionLocations: t.countries || [],
       ...(t.lang && t.type === 'Movie' ? { MediaStreams: [{ Type: 'Video', Codec: 'h264' }, { Type: 'Audio', Codec: 'aac', Language: t.lang }] } : {}),
@@ -181,6 +181,7 @@ export function createMockJellyfin(o) {
     res.json({
       Items: list.slice(start, start + limit).map((i) => ({
         ...dto(i, actor(req)),
+        ...(String(req.query.Fields || '').includes('Chapters') && { Chapters: i.Chapters || [] }),
         ...(withPeople && { People: [{ Name: 'Ada Example', Type: 'Actor', Role: 'Lead' }, { Name: 'Dan Director', Type: 'Director' }], Taglines: ['A sample tagline'] }),
       })),
       TotalRecordCount: list.length,
@@ -239,7 +240,10 @@ export function createMockJellyfin(o) {
   });
 
   // Jellyfin 10.10+ media segments (intro skipper): every title has a 5-15 s intro here
-  app.get('/MediaSegments/:id', (req, res) => res.json({ Items: [{ Id: 'seg1', ItemId: req.params.id, Type: 'Intro', StartTicks: 5e7, EndTicks: 15e7 }], TotalRecordCount: 1 }));
+  app.get('/MediaSegments/:id', (req, res) => o.noSegments ? (o.noSegments === 404 ? res.status(404).end() : res.json({ Items: [], TotalRecordCount: 0 })) : res.json({ Items: [{ Id: 'seg1', ItemId: req.params.id, Type: 'Intro', StartTicks: 5e7, EndTicks: 15e7 }], TotalRecordCount: 1 }));
+
+  // Older Intro Skipper plugin API (o.plugin = { start, end } in seconds)
+  app.get('/Episode/:id/Timestamps', (req, res) => o.plugin ? res.json({ Introduction: { Valid: true, Start: o.plugin.start, End: o.plugin.end }, Credits: { Valid: false } }) : res.status(404).end());
 
   const report = (kind) => (req, res) => {
     reports.push({ kind, ...req.body });

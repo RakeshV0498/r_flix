@@ -19,6 +19,7 @@ import { Settings, SCHEMA } from './settings.js';
 import { ServerRegistry } from './servers.js';
 import { Users, LoginLimiter } from './auth.js';
 import { MyList } from './mylist.js';
+import { Reports, KINDS } from './reports.js';
 import { Catalogue } from './catalogue.js';
 import { UpstreamError } from './jellyfin.js';
 import { Playback, parseCaps } from './playback.js';
@@ -73,6 +74,7 @@ export function createApp({ dataDir, trustProxy = false, legacy = { servers: [],
   const users = new Users(db);
   const catalogue = new Catalogue(reg, settings);
   const myList = new MyList(db);
+  const reports = new Reports(db);
   catalogue.recommender.allUsers = () => users.list().filter((u) => !u.disabled).map((u) => ({ ...u, map: users.mappings(u.id) }));
   const playback = new Playback(reg, catalogue, settings);
   const limiter = new LoginLimiter();
@@ -284,6 +286,7 @@ export function createApp({ dataDir, trustProxy = false, legacy = { servers: [],
         category: ['movies', 'shows', 'cartoons', 'anime'].includes(req.query.category) ? req.query.category : undefined,
         lang: req.query.lang ? String(req.query.lang).slice(0, 40) : undefined,
         genre: req.query.genre ? String(req.query.genre) : undefined,
+        status: req.query.status ? String(req.query.status) : undefined,
         sort: String(req.query.sort || 'added'),
         offset: Math.max(0, Number(req.query.offset) || 0),
         limit: Math.min(120, Math.max(1, Number(req.query.limit) || 60)),
@@ -331,6 +334,22 @@ export function createApp({ dataDir, trustProxy = false, legacy = { servers: [],
     res.json(await playback.setWatched(req.user, uids, watched));
   }));
 
+  // Watch history: what this person has finished, newest first (a series appears once, for its latest episode).
+  api.get('/history', wrap(async (req, res) => {
+    await catalogue.ensureLoaded();
+    const hist = (await catalogue.recommender.history(req.user)).slice(0, 200);
+    const cards = await catalogue.cards(req.user, hist.map((h) => h.group));
+    res.json({ items: cards.map((c, i) => ({ ...c, watchedAt: hist[i].last || null })) });
+  }));
+
+  // A viewer tells the administrator about a problem, or asks for a title.
+  api.get('/reports/kinds', (req, res) => res.json({ kinds: Object.entries(KINDS).map(([id, label]) => ({ id, label })) }));
+  api.post('/reports', wrap(async (req, res) => {
+    const b = req.body || {};
+    if (b.uid !== undefined && b.uid !== null && !(typeof b.uid === 'string' && decodeUid(b.uid))) throw new HttpError(400, 'Bad item id');
+    res.status(201).json(reports.add(req.user.id, { kind: String(b.kind || ''), title: String(b.title || ''), uid: b.uid || null, note: String(b.note || '') }));
+  }));
+
   api.post('/progress', wrap(async (req, res) => {
     const b = req.body || {};
     const ok =
@@ -339,7 +358,7 @@ export function createApp({ dataDir, trustProxy = false, legacy = { servers: [],
       Number.isFinite(b.positionSeconds) && b.positionSeconds >= 0 && b.positionSeconds < 1e6 &&
       Number.isInteger(b.serverIndex);
     if (!ok) throw new HttpError(400, 'Bad playback report');
-    await playback.report(req.user, {
+    const answer = await playback.report(req.user, {
       uid: b.uid,
       event: b.event,
       positionSeconds: b.positionSeconds,
@@ -349,8 +368,11 @@ export function createApp({ dataDir, trustProxy = false, legacy = { servers: [],
       mediaSourceId: String(b.mediaSourceId || ''),
       playMethod: ['DirectPlay', 'DirectStream', 'Transcode'].includes(b.playMethod) ? b.playMethod : 'DirectPlay',
       paused: !!b.paused,
+      title: typeof b.title === 'string' ? b.title : '',
+      subtitle: typeof b.subtitle === 'string' ? b.subtitle : '',
     });
-    res.status(204).end();
+    if (answer?.stop) res.json({ stop: true });
+    else res.status(204).end();
   }));
 
   // =========================================================== admin
@@ -445,6 +467,24 @@ export function createApp({ dataDir, trustProxy = false, legacy = { servers: [],
     }
     res.json({ results, user: userView(users.get(id)) });
   }));
+
+  // Who is watching what right now, and the option to end a stream.
+  admin.get('/watching', (req, res) => res.json({ sessions: playback.watching().map(({ stopRequested, ...x }) => ({ ...x, stopping: stopRequested })) }));
+  admin.post('/watching/stop', (req, res) => {
+    if (typeof req.body?.key !== 'string' || !playback.requestStop(req.body.key)) throw new HttpError(404, 'That stream has already ended');
+    res.status(202).json({ ok: true });
+  });
+
+  // Problem reports and title requests.
+  admin.get('/reports', (req, res) => res.json({ reports: reports.list(String(req.query.status || '')), open: reports.openCount() }));
+  admin.put('/reports/:id', (req, res) => {
+    reports.setStatus(Number(req.params.id), String(req.body?.status || ''));
+    res.status(204).end();
+  });
+  admin.delete('/reports/:id', (req, res) => {
+    reports.remove(Number(req.params.id));
+    res.status(204).end();
+  });
 
   admin.get('/stats', (req, res) => {
     res.json({

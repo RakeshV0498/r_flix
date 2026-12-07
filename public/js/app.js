@@ -7,7 +7,7 @@
  *   #/                 home          #/title/<uid>[?play=1]   title page
  *   #/shows, #/movies  browse        #/watch/<uid>            player
  *   #/search/<text>    search        #/account                my account
- *   #/admin[/<tab>]    admin (servers, users, settings, status)
+ *   #/admin[/<tab>]    admin (servers, users, watching, reports, settings, status)
  *
  * Each view module exports mount(container, params) and may return a cleanup function. Views
  * render into their own container, so a slow view that is superseded by navigation can never
@@ -30,11 +30,12 @@ const ROUTES = [
   [/^#\/?$/, 'home', () => import('./home.js'), () => ({})],
   ...['movies', 'shows', 'cartoons', 'anime'].map((c) => [new RegExp(`^#/${c}$`), c, () => import('./browse.js'), (m, q) => ({ category: c, lang: q?.get('lang') || '' })]),
   [/^#\/mylist$/, 'mylist', () => import('./mylist.js'), () => ({})],
+  [/^#\/history$/, 'history', () => import('./history.js'), () => ({})],
   [/^#\/search(?:\/(.*))?$/, 'search', () => import('./search.js'), (m) => ({ q: decodeURIComponent(m[1] || '') })],
   [/^#\/title\/([0-9a-f-]+)$/, 'title', () => import('./detail.js'), (m, q) => ({ id: m[1], query: q })],
   [/^#\/watch\/([0-9a-f-]+)$/, 'watch', () => import('./player.js'), (m) => ({ id: m[1], goBack })],
   [/^#\/account$/, 'account', () => import('./account.js'), () => ({ user: state.user, onUser: setUser, onSignOut: signOut })],
-  [/^#\/admin(?:\/(servers|users|settings|status))?$/, 'admin', () => import('./admin.js'), (m) => ({ tab: m[1], user: state.user })],
+  [/^#\/admin(?:\/(servers|users|watching|reports|settings|status))?$/, 'admin', () => import('./admin.js'), (m) => ({ tab: m[1], user: state.user })],
 ];
 
 let token = 0; // bumps on every navigation; lets us drop results from superseded renders
@@ -112,6 +113,7 @@ function setUser(user) {
   adminLink.hidden = user.role !== 'admin';
   const menu = h('div', { class: 'menu', hidden: true, role: 'menu' },
     h('div', { class: 'menu-head' }, h('b', null, user.displayName), h('span', { class: 'muted small' }, `@${user.username}`)),
+    h('a', { href: '#/history', role: 'menuitem' }, 'Watch history'),
     h('a', { href: '#/account', role: 'menuitem' }, 'My account'),
     user.role === 'admin' ? h('a', { href: '#/admin', role: 'menuitem' }, 'Admin') : null,
     h('button', { type: 'button', role: 'menuitem', onclick: signOut }, 'Sign out'));

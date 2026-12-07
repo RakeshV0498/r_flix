@@ -575,3 +575,13 @@ input[type="text"]:focus, input[type="password"]:focus, input[type="url"]:focus,
 .btn.mark.round { position: absolute; right: 0.9rem; bottom: 0.9rem; width: 2.2rem; height: 2.2rem; padding: 0; border-radius: 50%; justify-content: center; z-index: 2; }
 .btn.mark.round svg { width: 1.05rem; height: 1.05rem; margin: 0; }
 .ep-row .ep-overview { padding-right: 2.8rem; }
+
+/* ---- reports, requests, history */
+.report-box:not(:empty), .request-box:not(:empty) { margin-top: 1rem; max-width: 34rem; }
+.report-form { display: flex; flex-direction: column; gap: 0.8rem; }
+.report-form textarea { width: 100%; padding: 0.6rem 0.8rem; border-radius: var(--radius-sm); border: 1px solid var(--border); background: rgba(255, 255, 255, 0.06); resize: vertical; }
+.request-row { margin-top: 1.4rem; }
+.report h3 a { color: #c4b5fd; font-weight: 600; }
+.hist-item { display: flex; flex-direction: column; gap: 0.4rem; align-items: flex-start; }
+.hist-item .card { width: 100%; }
+.hist-when { color: var(--muted); font-size: 0.85rem; }

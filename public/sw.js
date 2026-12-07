@@ -14,7 +14,7 @@ const PRECACHE = [
   '/', '/css/app.css', '/manifest.webmanifest', '/favicon.svg', '/icons/icon-192.png',
   '/js/app.js', '/js/api.js', '/js/util.js', '/js/icons.js', '/js/ui.js', '/js/nav.js', '/js/status.js', '/js/cards.js',
   '/js/auth.js', '/js/account.js', '/js/home.js', '/js/browse.js', '/js/search.js', '/js/mylist.js', '/js/detail.js', '/js/player.js', '/js/caps.js',
-  '/js/admin.js', '/js/admin-servers.js', '/js/admin-users.js', '/js/admin-settings.js', '/js/admin-status.js',
+  '/js/admin.js', '/js/admin-servers.js', '/js/admin-users.js', '/js/admin-settings.js', '/js/admin-status.js', '/js/admin-watching.js', '/js/admin-reports.js', '/js/history.js', '/js/report.js',
 ];
 const SHELL = /^\/(?:$|css\/|js\/|vendor\/|icons\/|favicon\.svg$|manifest\.webmanifest$)/;
 

@@ -5,6 +5,7 @@
 import { h, debounce } from './util.js';
 import { get } from './api.js';
 import { grid, skeletonGrid } from './cards.js';
+import { reportForm } from './report.js';
 
 const KEYS = [...'abcdefghijklmnopqrstuvwxyz0123456789'];
 const IN_APP = /rflix-androidtv/.test(navigator.userAgent);
@@ -36,7 +37,9 @@ export async function mount(root, { q: initial }) {
     results.replaceChildren(h('h1', null, `Results for “${term}”`), skeletonGrid());
     try {
       const { items } = await get(`/api/search?q=${encodeURIComponent(term)}`, { signal: ctl.signal });
-      results.replaceChildren(h('h1', null, `Results for “${term}”`), items.length ? grid(items) : h('p', { class: 'empty' }, 'No matching titles.'));
+      const ask = h('div', { class: 'request-box' });
+      const askBtn = h('button', { class: 'btn', type: 'button', onclick: () => { askBtn.hidden = true; ask.replaceChildren(reportForm({ request: true, title: term })); } }, items.length ? 'Not what you wanted? Request a title' : 'Request this title');
+      results.replaceChildren(h('h1', null, `Results for “${term}”`), items.length ? grid(items) : h('p', { class: 'empty' }, 'No matching titles.'), h('div', { class: 'request-row' }, askBtn), ask);
     } catch (err) {
       if (err.name !== 'AbortError') results.replaceChildren(h('p', { class: 'error' }, err.message));
     }

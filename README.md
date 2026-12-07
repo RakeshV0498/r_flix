@@ -206,6 +206,17 @@ Everything is computed on the fly from Jellyfin's history and the merged catalog
 
 **Mark as watched.** On a title page: **Mark as watched / unwatched** for a movie or a whole series, **Mark season as watched** above the episode list, and a round tick on every episode. It is saved for the signed-in person only, on every server that has the title (unwatching also clears the resume point), and feeds Next Up and the recommendations straight away.
 
+## More things you can do
+
+- **Watch history** (account menu → *Watch history*): everything you finished, newest first. *Remove* marks a title as not watched.
+- **Browse filters**: on Movies, Shows, Cartoons and Anime you can filter by *Unwatched / In progress / Watched* as well as language and genre, and sort by newest, oldest, A–Z, Z–A or top rated.
+- **Report a problem / Request a title**: a *Report a problem* button on every title page (won't play, wrong audio or subtitles, wrong details) and a *Request a title* button under search results. They go to **Admin → Reports**, where you can mark them resolved or delete them. Nothing is e-mailed or sent outside r_flix.
+- **Admin → Watching**: who is watching what right now (title, server, direct play or converted, position). *Stop* ends a stream within about 15 seconds; the viewer sees "This stream was stopped by the administrator". The Android TV app's native player does not obey *Stop* yet.
+
+### Skip Intro / Skip Credits
+
+The button needs *skip markers*, which r_flix reads from Jellyfin. It tries, in order: Jellyfin's **media segments** (Jellyfin 10.10+, filled by the *Intro Skipper* plugin or chapter analysis), then **chapters named** "Intro", "Opening", "OP", "Recap", "Credits", "Ending" or "ED", then the older Intro Skipper plugin's own API. If a title has none of these there is nothing to skip to: open the player's info (**Stats**) to see "Skip markers: none found", and check the r_flix log line `[play] skip markers for <server>: …` to see which source answered. Fix: install the **Intro Skipper** plugin on each Jellyfin server and let it scan the library.
+
 ## Using it
 
 | Key | Browsing | Player |

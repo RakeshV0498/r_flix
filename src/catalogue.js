@@ -171,6 +171,8 @@ export class Catalogue {
     this.timer = null;
     this.queue = Promise.resolve(); // library loads run one at a time to keep memory low
     this.recommender = new Recommender(this);
+    this.stateCache = new Map(); // identity -> { at, rev, map }
+    this.rev = 0; // bumped whenever watch state is changed here, so cached states are dropped
 
     // React to admin changes and server recoveries.
     registry.on('serverOnline', (slot) => this.loadServer(slot));
@@ -545,7 +547,7 @@ export class Catalogue {
   }
 
   /** Browse grid with filter/sort/paging. `category`: movies | shows | cartoons | anime; `lang`: a language name. */
-  async browse(user, { type, category, lang, genre, sort = 'added', offset = 0, limit = 60 }) {
+  async browse(user, { type, category, lang, genre, status, sort = 'added', offset = 0, limit = 60 }) {
     const m = (g) => this.pick(g).item;
     let list = this.groups.filter((g) => (!type || g.type === type) && (!category || categoryOf(m(g)) === category));
     const genres = [...new Set(list.flatMap((g) => m(g).genres))].sort();
@@ -554,14 +556,37 @@ export class Catalogue {
     const languages = [...langCounts.entries()].sort((a, b) => (a[0] === 'Other') - (b[0] === 'Other') || b[1] - a[1]).map(([name, count]) => ({ name, count }));
     if (lang) list = list.filter((g) => languageOf(m(g)) === lang);
     if (genre) list = list.filter((g) => m(g).genres.includes(genre));
+    if (['unwatched', 'inprogress', 'watched'].includes(status)) {
+      const states = await this.allStates(user);
+      const of = (g) => states.get(g.uid) ?? { played: false, pos: 0 };
+      const keep = { watched: (u) => u.played, inprogress: (u) => !u.played && u.pos > 0, unwatched: (u) => !u.played && !(u.pos > 0) };
+      list = list.filter((g) => keep[status](of(g)));
+    }
     const sorters = {
       added: (a, b) => maxAdded(b) - maxAdded(a),
       name: (a, b) => m(a).sortName.localeCompare(m(b).sortName),
       year: (a, b) => (m(b).year || 0) - (m(a).year || 0),
       rating: (a, b) => (m(b).rating || 0) - (m(a).rating || 0),
+      oldest: (a, b) => (m(a).year || 9999) - (m(b).year || 9999),
+      zname: (a, b) => m(b).sortName.localeCompare(m(a).sortName),
     };
     list = [...list].sort(sorters[sort] || sorters.added);
     return { total: list.length, genres, languages, items: await this.cards(user, list.slice(offset, offset + limit)) };
+  }
+
+  /**
+   * This person's watch state for the whole library (uid -> state), cached briefly: the "Unwatched / In progress /
+   * Watched" filters need it for every title, and paging through a grid should not re-ask the servers each time.
+   */
+  async allStates(user) {
+    const key = this.recommender.identity(user);
+    const hit = this.stateCache.get(key);
+    if (hit && Date.now() - hit.at < 45_000 && hit.rev === this.rev) return hit.map;
+    const ov = await this.overlay(user, this.groups);
+    const map = ov ?? new Map(this.groups.map((g) => [g.uid, mergeUd(g.variants.map((x) => x.item.ud))])); // unmapped: the library cache's state
+    this.stateCache.set(key, { at: Date.now(), rev: this.rev, map });
+    while (this.stateCache.size > 20) this.stateCache.delete(this.stateCache.keys().next().value);
+    return map;
   }
 
   /** Search the merged catalogue (titles, then genres). Runs locally, so it works with a server offline. */

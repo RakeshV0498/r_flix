@@ -15,6 +15,33 @@ import { EventEmitter } from 'node:events';
 import crypto from 'node:crypto';
 import os from 'node:os';
 
+const SEG_TTL = 30 * 60_000; // how long "this title has / has no skip markers" is remembered
+const SEG_TIMEOUT = 4000;
+
+/** Keep the kinds the player understands, as whole seconds, in time order. */
+export function normaliseSegments(list) {
+  return list
+    .map((s) => ({ type: String(s.type || '').toLowerCase(), start: Math.floor(s.start || 0), end: Math.ceil(s.end || 0) }))
+    .filter((s) => ['intro', 'recap', 'outro', 'commercial', 'preview'].includes(s.type) && s.end > s.start)
+    .sort((a, b) => a.start - b.start);
+}
+
+/**
+ * Turn named chapters into skip ranges: a chapter called "Intro"/"Opening"/"OP" runs until the next chapter
+ * starts; "Credits"/"Ending"/"ED" likewise (to the end of the video if it is the last chapter).
+ */
+export function segmentsFromChapters(chapters, runtimeSeconds = 0) {
+  const list = chapters.map((c) => ({ name: String(c.Name || '').trim(), at: (c.StartPositionTicks || 0) / 1e7 })).sort((a, b) => a.at - b.at);
+  const out = [];
+  list.forEach((c, i) => {
+    const type = /^(intro(duction)?|opening|op\d*|title sequence|theme)\b/i.test(c.name) ? 'intro' : /^(recap|previously)\b/i.test(c.name) ? 'recap' : /^(outro|end(ing)? credits?|credits?|ending|ed\d*)\b/i.test(c.name) ? 'outro' : null;
+    if (!type) return;
+    const end = list[i + 1]?.at ?? runtimeSeconds;
+    if (end > c.at) out.push({ type, start: c.at, end });
+  });
+  return normaliseSegments(out);
+}
+
 export class UpstreamError extends Error {
   /**
    * `message` is for the server log and may contain addresses. `publicMessage` is what viewers
@@ -59,6 +86,7 @@ export class JellyfinServer extends EventEmitter {
     this._auth = null; // { token, userId }
     this._authPromise = null;
     this._compat = new Map(); // remembers which API path variant worked
+    this._segCache = new Map(); // item id -> { at, value }: skip markers, remembered briefly
     this._timer = null;
   }
 
@@ -378,16 +406,67 @@ export class JellyfinServer extends EventEmitter {
   }
 
   /**
-   * Intro / recap / credits time ranges (Jellyfin 10.10+ "media segments", filled by its Intro Skipper support
-   * or chapter analysis). Best-effort: older servers or titles without segments just return [].
+   * Intro / recap / credits time ranges, from the best source this server has. Tried in order:
+   *   1. Jellyfin 10.10+ "media segments" (filled by Intro Skipper, chapter analysis, ...)
+   *   2. chapter names that say so ("Intro", "Opening", "Credits", "Ending" ...)
+   *   3. the older Intro Skipper plugin's own API
+   * Best effort: a server with none of these just returns no markers. The answer (even "none") is
+   * remembered for a while so a slow server is not probed on every play.
+   * @returns {Promise<{segments:{type:string,start:number,end:number}[], source:string, note:string}>}
    */
-  async mediaSegments(id) {
+  async segmentsFor(id, userId) {
+    const hit = this._segCache.get(id);
+    if (hit && Date.now() - hit.at < SEG_TTL) return hit.value;
+    const tried = [];
+    let value = null;
+    const done = (source, segments) => {
+      tried.push(`${source}:${segments.length}`);
+      if (segments.length) value = { segments, source, note: tried.join(' ') };
+      return !!value;
+    };
+
+    // 1. media segments
     try {
-      const r = await this.json(`/MediaSegments/${id}`, { timeoutMs: 2500 });
-      return r?.Items || [];
-    } catch {
-      return [];
+      const r = await this.json(`/MediaSegments/${id}`, { timeoutMs: SEG_TIMEOUT });
+      if (done('segments', normaliseSegments((r?.Items || []).map((x) => ({ type: x.Type, start: (x.StartTicks || 0) / 1e7, end: (x.EndTicks || 0) / 1e7 }))))) return this._remember(id, value);
+    } catch (e) {
+      tried.push(`segments:${e instanceof UpstreamError && e.status ? `HTTP ${e.status}` : 'error'}`);
     }
+    // 2. chapters
+    try {
+      const uid = userId || (await this.userId());
+      const r = await this.json('/Items', { query: { userId: uid, Ids: id, Fields: 'Chapters', EnableTotalRecordCount: false }, timeoutMs: SEG_TIMEOUT });
+      const it = r?.Items?.[0];
+      if (done('chapters', segmentsFromChapters(it?.Chapters || [], (it?.RunTimeTicks || 0) / 1e7))) return this._remember(id, value);
+    } catch {
+      tried.push('chapters:error');
+    }
+    // 3. the Intro Skipper plugin (older servers): both of its known routes, first one that answers wins
+    for (const path of [`/Episode/${id}/Timestamps`, `/Episode/${id}/IntroTimestamps`]) {
+      try {
+        const r = await this.json(path, { timeoutMs: SEG_TIMEOUT });
+        const found = [];
+        const intro = r?.Introduction || (r?.IntroStart !== undefined ? { Valid: r.Valid, Start: r.IntroStart, End: r.IntroEnd } : null);
+        if (intro?.Valid !== false && intro?.End > intro?.Start) found.push({ type: 'intro', start: intro.Start, end: intro.End });
+        const credits = r?.Credits;
+        if (credits?.Valid && credits.End > credits.Start) found.push({ type: 'outro', start: credits.Start, end: credits.End });
+        if (done('plugin', normaliseSegments(found))) return this._remember(id, value);
+        break;
+      } catch (e) {
+        if (!(e instanceof UpstreamError) || e.status !== 404) {
+          tried.push('plugin:error');
+          break;
+        }
+      }
+    }
+    if (!tried.some((t) => t.startsWith('plugin'))) tried.push('plugin:n/a');
+    return this._remember(id, { segments: [], source: 'none', note: tried.join(' ') });
+  }
+
+  _remember(id, value) {
+    this._segCache.set(id, { at: Date.now(), value });
+    while (this._segCache.size > 300) this._segCache.delete(this._segCache.keys().next().value); // oldest first
+    return value;
   }
 
   /** Ask Jellyfin whether the item can be direct-played, and how to transcode if not. */

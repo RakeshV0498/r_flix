@@ -282,7 +282,11 @@ export async function mount(root, { id, goBack }) {
     const file = [res, src.videoCodec?.toUpperCase(), src.bitDepth > 8 ? `${src.bitDepth}-bit` : '', src.range && src.range !== 'SDR' ? src.range : '', src.videoBitrateMbps ? `${src.videoBitrateMbps} Mbps` : ''].filter(Boolean).join(' · ');
     const how = i.playMethod === 'DirectPlay' ? 'Original quality (direct play)' : i.playMethod === 'DirectStream' ? 'Original video (remuxed)' : `Converted by the server (limit ${i.maxMbps} Mbps)`;
     const why = i.playMethod === 'Transcode' && i.transcodeReasons?.length ? ` — ${i.transcodeReasons.map((r) => r.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase()).join(', ')}` : '';
-    return `File: ${file || 'unknown'}\nPlaying: ${how}${why}\nThis device decodes: ${['H.264', ...detectCaps()].join(', ')}`;
+    const fmt = (n) => `${Math.floor(n / 60)}:${String(Math.floor(n % 60)).padStart(2, '0')}`;
+    const marks = i.segments?.length
+      ? i.segments.map((x) => `${x.type} ${fmt(x.start)}–${fmt(x.end)}`).join(', ')
+      : 'none found on the server (add the Intro Skipper plugin to Jellyfin, or name chapters "Intro" and "Credits")';
+    return `File: ${file || 'unknown'}\nPlaying: ${how}${why}\nSkip markers: ${marks}\nThis device decodes: ${['H.264', ...detectCaps()].join(', ')}`;
   }
 
   function setQuality(v) {
@@ -585,9 +589,21 @@ export async function mount(root, { id, goBack }) {
       durationSeconds: duration(),
       playSessionId: info.playSessionId, serverIndex: info.serverIndex, mediaSourceId: info.mediaSourceId,
       playMethod: info.playMethod, paused: video.paused,
+      title: info.title || '', subtitle: info.subtitle || '', // shown to the admin under Watching
     });
     if (beacon && navigator.sendBeacon) navigator.sendBeacon('/api/progress', new Blob([body], { type: 'application/json' }));
-    else fetch('/api/progress', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, keepalive: true }).catch(() => {});
+    else {
+      fetch('/api/progress', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, keepalive: true })
+        .then((r) => (r.status === 200 && event !== 'stop' ? r.json() : null))
+        .then((answer) => { if (answer?.stop) stoppedByAdmin(); })
+        .catch(() => {});
+    }
+  }
+
+  /** The administrator ended this stream (Admin > Watching): say so, then leave the player. */
+  function stoppedByAdmin() {
+    video.pause();
+    setCenterMessage('This stream was stopped by the administrator.', [h('button', { class: 'btn primary', onclick: exit }, 'Close')]);
   }
 
   function sendStop(opts) {

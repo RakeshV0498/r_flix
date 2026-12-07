@@ -10,6 +10,7 @@
  *   user_servers  which Jellyfin user each r_flix user maps to, per server slot
  *   sessions      login sessions (only a hash of the cookie token is stored)
  *   my_list       per-user saved titles
+ *   reports       problem reports and title requests from viewers
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -61,6 +62,20 @@ const MIGRATIONS = [
     added_at INTEGER NOT NULL,
     PRIMARY KEY (user_id, uid)
   );
+  `,
+  /* v3: problem reports and title requests from viewers */ `
+  CREATE TABLE reports (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL,
+    title TEXT NOT NULL,
+    uid TEXT,
+    note TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','resolved')),
+    created_at INTEGER NOT NULL,
+    resolved_at INTEGER
+  );
+  CREATE INDEX reports_status ON reports(status, created_at);
   `,
 ];
 

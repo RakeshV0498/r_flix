@@ -4,6 +4,7 @@ import { get, put, del, img, post } from './api.js';
 import { metaLine } from './home.js';
 import { icon } from './icons.js';
 import { row } from './cards.js';
+import { reportForm } from './report.js';
 
 /** Which episode should "Play" start? In-progress first, then first unwatched, else the first. */
 export function pickEpisode(flat) {
@@ -48,6 +49,7 @@ export async function mount(root, { id, query, season }) {
     }
   }
 
+  const reportBox = h('div', { class: 'report-box' });
   // After a watched/unwatched change, rebuild the page in place (same scroll position, same season).
   let shownSeason = season;
   const again = async () => {
@@ -88,7 +90,9 @@ export async function mount(root, { id, query, season }) {
           canPlay ? h('a', { class: 'btn primary', href: playHref, 'data-autofocus': '' }, icon('play'), playLabel) : h('button', { class: 'btn', disabled: true }, 'Unavailable'),
           listButton(id, d.inList),
           canPlay ? watchedButton([id], d.type === 'Series' ? flatAll(seasons).length > 0 && flatAll(seasons).every((e) => e.played) : d.played, again) : null,
-          h('a', { class: 'btn', href: '#/', onclick: (e) => { e.preventDefault(); history.back(); } }, icon('back'), 'Back')),
+          h('a', { class: 'btn', href: '#/', onclick: (e) => { e.preventDefault(); history.back(); } }, icon('back'), 'Back'),
+          reportToggle(id, d.title)),
+        reportBox,
         d.available ? null : h('p', { class: 'notice' }, 'The server holding this title is offline right now.'),
         ...facts,
       ),
@@ -124,6 +128,19 @@ export async function mount(root, { id, query, season }) {
     if (items.length && root.isConnected) root.append(h('div', { class: 'rows more-like' }, row({ title: 'More like this', items, kind: 'poster' })));
   }).catch(() => { /* optional */ });
   return cleanup;
+}
+
+/** "Report a problem": opens the small form just below the buttons (see report.js). */
+function reportToggle(uid, title) {
+  const b = h('button', { class: 'btn', type: 'button', 'aria-expanded': 'false' }, 'Report a problem');
+  b.addEventListener('click', () => {
+    const box = b.closest('.detail-text')?.querySelector('.report-box');
+    if (!box) return;
+    const open = b.getAttribute('aria-expanded') === 'true';
+    b.setAttribute('aria-expanded', String(!open));
+    box.replaceChildren(...(open ? [] : [reportForm({ title, uid, onDone: () => b.setAttribute('aria-expanded', 'false') })]));
+  });
+  return b;
 }
 
 /** "+ My List" / "✓ In My List" toggle. Updates at once and rolls back if the server says no. */
